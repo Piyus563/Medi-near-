@@ -15,7 +15,7 @@ function initDoctorFiltersAndSort() {
   const sortSelector = document.getElementById('sortSelector');
   const searchInput = document.getElementById('searchKeyword');
   const specialtyFilter = document.getElementById('specialtyFilter');
-  const cityInput = document.getElementById('cityFilter');
+  const cityInput = document.getElementById('localityFilter') || document.getElementById('cityFilter');
   const emptyState = document.getElementById('noDoctorsEmptyState');
   const resultsCount = document.getElementById('resultsCount');
   const loadingSpinner = document.getElementById('doctorsLoadingSpinner');
@@ -32,10 +32,11 @@ function initDoctorFiltersAndSort() {
       const name = item.getAttribute('data-name') || '';
       const docSpecialty = item.getAttribute('data-specialty') || '';
       const docCity = item.getAttribute('data-city') || '';
+      const docLocality = (item.getAttribute('data-locality') || '').toLowerCase();
 
       const matchQuery = !query || name.includes(query) || docSpecialty.toLowerCase().includes(query);
       const matchSpecialty = !specialty || docSpecialty === specialty;
-      const matchCity = !city || city.includes('current location') || city.includes('near you') || docCity.includes(city);
+      const matchCity = !city || city.includes('current location') || city.includes('near you') || docCity.includes(city) || docLocality.includes(city);
 
       if (matchQuery && matchSpecialty && matchCity) {
         item.classList.remove('d-none');

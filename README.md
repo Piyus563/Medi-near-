@@ -1,159 +1,237 @@
-# MediNear AI — Smart Healthcare & Doctor Finder
+# MediNear AI 3.0 — Hyperlocal Healthcare Super App (Siliguri Region)
 
-A modern, responsive healthcare discovery and navigation web platform built for a **BTech CSE (AI/ML) Major Project** and **Digital Health Startup Prototype**.
+[![Python 3.12](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![Flask 3.0](https://img.shields.io/badge/flask-3.0-green.svg)](https://flask.palletsprojects.com/)
+[![SQLite / PostgreSQL](https://img.shields.io/badge/database-SQLite%20%7C%20PostgreSQL-blueviolet.svg)](https://www.sqlite.org/)
+[![Tests Passing](https://img.shields.io/badge/pytest-25%20passed-brightgreen.svg)](tests/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-MediNear AI connects patients with nearby verified medical doctors, 24/7 emergency hospitals, clinical diagnostic centers, and local pharmacies with stock availability reporting and AI-assisted specialty triaging.
+A full-stack, hyper-local healthcare super-app prototype inspired by quick-commerce platforms, custom-tailored for **Siliguri, West Bengal, India**.
 
----
-
-## 🌟 Key Features
-
-1. **Intelligent Healthcare Search & Geolocation**:
-   - Search by specialty, doctor name, symptoms, or medical condition.
-   - GPS-enabled "Auto Detect Location" and city/locality filtering.
-2. **Medical Practitioner Listings**:
-   - Clear distinction between Verified and Pending medical practitioners.
-   - Real-time client-side sorting by nearest distance, highest rating, clinical experience, and consultation fees.
-   - Comprehensive doctor profiles with qualifications, languages, consultation fees, clinic hours, and OpenStreetMap/Leaflet route visualization.
-3. **24/7 Emergency Hospital Locator**:
-   - Interactive Leaflet map with emergency markers.
-   - One-tap national ambulance calling (`108` / `112`).
-   - Verified hospital emergency phone desk numbers and active ICU bed availability indicators.
-4. **Pharmacy & Medicine Stock Finder**:
-   - Search by common medicine name (e.g. Paracetamol, Amoxicillin, Insulin) or pharmacy brand.
-   - 24/7 chemist filter and home delivery badges.
-   - Explicit last-updated timestamps for reported inventory with medical disclaimers.
-   - Prescription inquiry modal for contacting partner pharmacies.
-5. **AI Healthcare Assistant & Clinical Triage**:
-   - Bilingual support (**English** & **हिन्दी**).
-   - Acute emergency red-flag detection (chest pain, shortness of breath) routing users directly to ambulance helplines and trauma centers.
-   - Symptom-to-specialist matching cards linking directly into filtered provider listings.
-   - Safe client-side fallback if the AI endpoint is offline.
-6. **Patient Portal & Dashboard**:
-   - Session-managed upcoming appointment requests.
-   - Instant appointment scheduling modal with date constraints and time-slot selection.
-   - Appointment history, saved/bookmarked doctors, and cancellation workflow with confirmation modal.
-7. **Administrative & Moderation Console**:
-   - Summary KPI cards (Doctors, Partner Hospitals, Active Pharmacies, Pending Inquiries).
-   - Provider management table with live search and verification status toggles.
-   - Add new healthcare provider modal.
-   - Appointment queue review (Approve / Decline).
+MediNear AI combines:
+1. **Quick-Commerce Medicine Shopping**: Fast medicine catalogue discovery with 30-45 minute express delivery estimation.
+2. **Hyperlocal Pharmacy Discovery**: Proximity-aware search with stock verification across Siliguri.
+3. **Pharmacy Partner & Inventory Engine**: Live stock adjustments, reorder alerts, order packing, and Rx verification.
+4. **Cart, Checkout & Order Processing**: Multi-pharmacy fulfillment grouping, server-side price calculation, and transactional stock reservation.
+5. **Order Fulfilment & Delivery Tracking**: Live order state machine with dispatch routing and customer timeline tracking.
+6. **Doctor & Hospital Discovery**: Specialty filtering, GPS Haversine distance calculations, and slot-conflict prevention.
+7. **Diagnostic Test Booking**: NABL-accredited pathology test catalogue with doorstep home sample collection.
+8. **AI Healthcare Navigation**: Multilingual symptom triage (English, Hindi, Hinglish, Bengali), emergency red flags, and doctor/medicine matching.
+9. **Role-Based Portals**: Customer, Pharmacy Staff, Delivery Operator, and SuperAdmin dashboards.
+10. **Admin Analytics & Governance**: Real-time DB aggregates, actual payment revenue, and provider verification controls.
 
 ---
 
-## 💻 Tech Stack & Architecture
-
-- **Backend**: Python 3.12, Flask 3.0.3, Jinja2 template engine
-- **Frontend Core**: Semantic HTML5, Vanilla CSS3, Vanilla ES6+ JavaScript
-- **CSS Framework**: Bootstrap 5.3.3 via CDN (clean medical design system)
-- **Icons**: Bootstrap Icons & Font Awesome 6.5.2
-- **Maps**: Leaflet.js with OpenStreetMap tiles (free, open, no proprietary API keys needed)
-- **Zero Frontend Framework Lock-in**: No React, Next.js, or TypeScript — 100% lightweight and directly integrated with Flask templates.
-
----
-
-## 📁 Directory Structure
+## 🏛️ System Architecture
 
 ```
-MediNear AI – Smart Healthcare and Doctor Finder/
-├── app.py                      # Flask application routes, session management & AI API
-├── models.py                   # Data classes, demo provider records & helper queries
-├── requirements.txt            # Python dependencies (Flask, Jinja2, Werkzeug)
-├── README.md                   # Project documentation and execution instructions
-├── templates/
-│   ├── base.html               # Master layout with navbar, footer, emergency banner & toasts
-│   ├── index.html              # Home page with hero, search, categories, and verified previews
-│   ├── doctors.html            # Doctor listings with sorting, filters, and empty states
-│   ├── doctor_details.html     # Doctor profile, clinic hours, Leaflet map, and booking card
-│   ├── hospitals.html          # Hospitals directory with interactive Leaflet map & emergency desks
-│   ├── pharmacies.html         # Pharmacies with stock reporting, 24x7 filter, and inquiry modal
-│   ├── ai_assistant.html       # AI triage chat interface with English/Hindi language toggle
-│   ├── dashboard.html          # Patient portal with appointments, history, and cancel action
-│   ├── login.html              # Clean sign-in screen with password visibility reveal
-│   ├── register.html           # Registration form with patient/doctor role selector
-│   ├── admin.html              # Healthcare provider moderation and appointment queue console
-│   └── components/
-│       └── appointment_modal.html # Reusable modal for doctor appointment requests
-└── static/
-    ├── css/
-    │   ├── style.css           # Core medical design system, color tokens, cards, and animations
-    │   └── dashboard.css       # SaaS dashboard layouts, KPI widgets, and status pills
-    ├── js/
-    │   ├── main.js             # Global utilities (toasts, geolocation, favorites in localStorage)
-    │   ├── doctors.js          # Live search, specialty filtering, and multi-criteria sorting
-    │   ├── ai_assistant.js     # AI triage chatbot engine with emergency detection & Hindi toggle
-    │   └── appointments.js     # Appointment modal handler, validation, and session persistence
-    └── images/
-        ├── logo.svg            # Custom vector MediNear AI brand logo
-        └── doctor-placeholder.svg # Neutral medical doctor avatar with verified badge
++----------------------------------------------------------------------------------------------------+
+|                                    MediNear AI 3.0 Web Client                                      |
+|  - Search-First Hero          - Quick-Commerce Medicine Shop   - Sticky Cart Summary               |
+|  - Leaflet / OpenStreetMap    - Real-time Order Tracker Stepper - Multilingual AI Assistant Triage  |
++----------------------------------------------------------------------------------------------------+
+                                                  │
+                                                  ▼
++----------------------------------------------------------------------------------------------------+
+|                                      Flask 3.0 Application Layer                                   |
+|  - Role-Based Access Control: Customer, Pharmacy Staff, Delivery Rider, Healthcare Admin           |
+|  - Session & Persistent Carts: Authoritative server price, tax (5%), and express delivery fees     |
+|  - Transactional Inventory Lock: with_for_update() stock reservation prevents overselling          |
+|  - Prescription Privacy: Private instance storage outside public static web directory             |
+|  - Natural Language AI Assistant: Emergency red-flag detection, specialty routing, and safe OTC med|
++----------------------------------------------------------------------------------------------------+
+                                                  │
+                                                  ▼
++----------------------------------------------------------------------------------------------------+
+|                                   Relational Database Models                                       |
+|  - Users & Roles (5 Roles)    - Products & PharmacyInventory    - Orders & FulfilmentGroups        |
+|  - Doctors & Appointments     - Prescriptions (Private Vault)   - DeliveryAssignments & POD        |
+|  - Hospitals (24/7 Trauma)    - Laboratories & LabBookings      - Notifications & OrderEvents      |
++----------------------------------------------------------------------------------------------------+
 ```
 
 ---
 
-## 🚀 How to Run the Application
+## 🌟 Core Modules & Technical Specifications
 
-### 1. Prerequisites
-Ensure you have **Python 3.10+** installed on your system.
+### 1. 🛍️ Quick-Commerce Medicine Shopping & Inventory Engine
+- **Catalogue Search**: Case-insensitive and substring search across product names, generic formulations, brands, and categories.
+- **Stock Reservation**: When a customer places an order, `PharmacyInventory.reserved_quantity` increments atomically. Available stock is calculated as `stock_quantity - reserved_quantity`.
+- **Cancellation Restoral**: Order cancellation automatically releases reserved stock back to active inventory.
+- **Permanent Stock Deduction**: When delivery is marked `DELIVERED`, actual `stock_quantity` is permanently deducted.
 
-### 2. Install Dependencies
-Open your terminal in the project directory and run:
-```bash
+### 2. 📍 Siliguri Hyperlocal Location Engine
+- **Configured Corridors**: Calibrated for Siliguri (`26.7271° N, 88.4312° E`), supporting:
+  *Sevoke Road, Hill Cart Road, Pradhan Nagar, Matigara, Salugara, Bhaktinagar, Hakim Para, Champasari, Shiv Mandir, Bagdogra*.
+- **Reverse Geocoding**: Closest Siliguri locality matching with OpenStreetMap Nominatim integration.
+- **Dynamic Radius Filtering**: Configurable search radius (`2 km`, `5 km`, `10 km`, and `20 km`) using spherical Haversine distance.
+
+### 3. 🔄 Order Fulfilment State Machine
+The system implements an explicit order lifecycle:
+```
+CART ──► PENDING_VERIFICATION (if Rx required) ──► PLACED ──► ACCEPTED ──► PREPARING ──► READY_FOR_PICKUP ──► DISPATCHED ──► DELIVERED
+  │                                                  │                                                                        ▲
+  └────────► CANCELLED ◄─────────────────────────────┴────────────────────────────────────────────────────────────────────────┘
+```
+- Every state transition emits an `OrderEvent` audit log and sends an in-app `Notification` to the customer.
+
+### 4. 🛵 Delivery Operations Console
+- Assigned order fulfillment queue for delivery riders.
+- Pickup pharmacy address and customer delivery location with OpenStreetMap directions.
+- Delivery lifecycle: `ARRIVED_AT_PHARMACY` &rarr; `PICKED_UP` &rarr; `OUT_FOR_DELIVERY` &rarr; `DELIVERED`.
+- Proof-of-delivery (POD) signature / recipient handover confirmation.
+
+### 5. 🔒 Secure Prescription Workflow
+- Private storage located in `instance/uploads/prescriptions/` (isolated from public `/static/`).
+- Only the prescription owner, authorized pharmacy staff, or administrators can view uploaded documents.
+- Reviewer actions: `APPROVED`, `REJECTED`, or `INFO_REQUIRED` with pharmacist audit notes.
+- Scheduled medicines are blocked from checkout without an approved or queued prescription.
+
+### 6. 🧪 Diagnostic Pathology Testing
+- Test catalogue covering Blood tests, Diabetic profiles, Thyroid care, Lipid panels, and Full Body Checkups.
+- Doorstep home sample collection scheduling or lab walk-in option.
+- Automatic booking reference generation (`MN-LAB-XXXX`) and status tracking.
+
+### 7. 🤖 Multilingual AI Healthcare Navigation
+- Natural language query understanding in **English**, **Hinglish**, **Hindi**, and **Bengali**:
+  - *"Mujhe skin specialist chahiye"* &rarr; **Dermatologist**
+  - *"Severe chest pain and shortness of breath"* &rarr; **Cardiovascular Emergency Red Flag (Calls 108 / NBMCH)**
+- Links suggested specialties to nearest verified doctors and relevant OTC healthcare medicines.
+- Strict non-prescriptive disclaimers and offline-safe fallback execution.
+
+---
+
+## 📑 Complete Page Directory
+
+| Page | URL Route | Template | Role / Access |
+|---|---|---|---|
+| **Homepage** | `/` | `templates/index.html` | Public |
+| **Medicine Shop** | `/medicines` | `templates/medicines.html` | Public |
+| **Medicine Details** | `/medicine/<id>` | `templates/medicine_details.html` | Public |
+| **Cart** | `/cart` | `templates/cart.html` | Public / Session |
+| **Checkout** | `/checkout` | `templates/checkout.html` | Authenticated Patient |
+| **Order Tracking** | `/order/<ref>` | `templates/order_tracking.html` | Owner / Staff / Admin |
+| **Order History** | `/orders` | `templates/orders.html` | Authenticated Patient |
+| **Prescriptions Vault** | `/prescriptions` | `templates/prescriptions.html` | Authenticated Patient |
+| **Doctor Finder** | `/doctors` | `templates/doctors.html` | Public |
+| **Doctor Details** | `/doctor/<id>` | `templates/doctor_details.html` | Public |
+| **Hospital Locator** | `/hospitals` | `templates/hospitals.html` | Public |
+| **Pharmacy Finder** | `/pharmacies` | `templates/pharmacies.html` | Public |
+| **Lab Tests Catalogue** | `/lab-tests` | `templates/lab_tests.html` | Public |
+| **Lab Test Details** | `/lab-test/<id>` | `templates/lab_test_details.html` | Public |
+| **AI Assistant** | `/ai-assistant` | `templates/ai_assistant.html` | Public |
+| **Patient Portal** | `/dashboard` | `templates/dashboard.html` | Patient / Visitor Demo |
+| **Notifications** | `/notifications` | `templates/notifications.html` | Authenticated Patient |
+| **Pharmacy Console** | `/pharmacy-dashboard` | `templates/pharmacy_dashboard.html` | Pharmacy Staff / Admin |
+| **Delivery Console** | `/delivery-dashboard` | `templates/delivery_dashboard.html` | Delivery Rider / Admin |
+| **Admin Operations** | `/admin` | `templates/admin.html` | SuperAdmin |
+| **Medical Disclaimer** | `/disclaimer` | `templates/disclaimer.html` | Public |
+| **Privacy Policy** | `/privacy` | `templates/privacy.html` | Public |
+| **About Project** | `/about` | `templates/about.html` | Public |
+| **Contact Us** | `/contact` | `templates/contact.html` | Public |
+
+---
+
+## 🚀 Local Development Setup (Windows Compatible)
+
+### Prerequisites
+- Python 3.10+ (tested on Python 3.12)
+- Git
+
+### 1. Clone & Enter Project Directory
+```powershell
+git clone https://github.com/Piyus563/Medi-near-.git
+cd "MediNear AI – Smart Healthcare and Doctor Finder"
+```
+
+### 2. Create Virtual Environment
+```powershell
+python -m venv venv
+.\venv\Scripts\activate
+```
+
+### 3. Install Dependencies
+```powershell
 pip install -r requirements.txt
 ```
 
-### 3. Start the Flask Server
-Run the application entry point:
-```bash
+### 4. Configure Environment
+```powershell
+copy .env.example .env
+```
+
+### 5. Run Local Server
+```powershell
 python app.py
 ```
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser. The application initializes SQLite in `instance/medinear.db` and automatically seeds demonstration data on first startup.
 
-### 4. Open in Your Web Browser
-Navigate to:
-```
-http://127.0.0.1:5000
+### Pre-Seeded Demonstration Accounts:
+- **Admin**: `admin@medinear.ai` / `AdminSecret#2026`
+- **Customer Patient**: `patient@example.com` / `password123`
+- **Pharmacy Staff**: `pharmacy@medinear.ai` / `password123`
+- **Delivery Operator**: `rider@medinear.ai` / `password123`
+
+---
+
+## 🧪 Automated Testing Suite
+
+All tests execute against isolated temporary in-memory databases and never modify the local development database.
+
+### Run Full Test Suite (25 Tests)
+```powershell
+python -m pytest tests/ -v
 ```
 
-### 5. Run the Automated Test Suite
-To verify the database, search queries, password hashing, authentication, and duplicate booking prevention:
-```bash
+### Run Standalone Backend & Siliguri GIS Test Suite (7 Phases)
+```powershell
 python test_backend.py
 ```
 
----
+### Run Specific Test Suites
+```powershell
+# Core routes, security, appointments & provider moderation (16 tests)
+python -m pytest tests/test_app.py -v
 
-## 🔑 Demo Testing Accounts
-
-| Role | Email | Password | Access Privileges |
-|---|---|---|---|
-| **Patient** | `patient@example.com` | `Patient@123` | Patient Portal, Bookings, Dashboard |
-| **Administrator** | `admin@example.com` | `Admin@123` | Provider Moderation, Verification, Queue Review |
-
----
-
-## 🌐 Supported Application Routes
-
-| Route | Template / Method | Description |
-|---|---|---|
-| `/` | `GET` &rarr; `index.html` | Home landing page with hero, search, categories, and verified previews |
-| `/doctors` | `GET` &rarr; `doctors.html` | Doctor listing page with filtering by keyword, specialty, and city |
-| `/doctor/<int:doctor_id>` | `GET` &rarr; `doctor_details.html` | Doctor profile with clinic Leaflet map and appointment booking form |
-| `/hospitals` | `GET` &rarr; `hospitals.html` | Emergency hospital directory with interactive Leaflet locator |
-| `/pharmacies` | `GET` &rarr; `pharmacies.html` | Local chemist directory with stock status and inquiry modal |
-| `/ai-assistant` | `GET` &rarr; `ai_assistant.html` | AI healthcare specialty navigator (English & Hindi) |
-| `/dashboard` | `GET` &rarr; `dashboard.html` | Patient dashboard for upcoming and past appointments |
-| `/login` | `GET` & `POST` &rarr; `login.html` | Secure sign-in with password hashing and session management |
-| `/register` | `GET` & `POST` &rarr; `register.html` | User registration with patient/doctor role selection |
-| `/logout` | `GET` | Clears user session and logs out |
-| `/admin` | `GET` &rarr; `admin.html` | Healthcare provider moderation and request queue console (Admin only) |
-| `/health` | `GET` | Health check endpoint returning database connectivity status |
-| `/api/appointments/request` | `POST` (JSON) | Appointment request with duplicate slot prevention and database transactions |
-| `/api/appointments/<ref>/cancel` | `POST` (JSON) | Cancels an appointment in SQLite |
-| `/api/admin/providers/<id>/toggle-status` | `POST` (JSON) | Moderation endpoint toggling doctor verification status |
-| `/api/admin/providers/add` | `POST` (JSON) | Adds a new doctor to the SQLite database |
-| `/api/admin/appointments/<id>/status` | `POST` (JSON) | Updates appointment status (Confirmed/Cancelled) |
-| `/api/ai-chat` | `POST` (JSON) | AI specialty triaging and red-flag emergency detection |
+# E-commerce, cart, checkout, state machine, delivery & labs (9 tests)
+python -m pytest tests/test_superapp.py -v
+```
 
 ---
 
-## 🛡️ Medical Disclaimer
-MediNear AI is an informational discovery and navigation directory designed for educational and prototype demonstration purposes. It does **not** provide formal medical advice, medical diagnoses, or prescriptions. In the event of acute symptoms, chest discomfort, shortness of breath, or trauma, contact emergency medical response immediately (Call **108** or **112**).
+## 🚢 Production Deployment Architecture (PostgreSQL & Gunicorn)
+
+### 1. Production Database Configuration
+For PostgreSQL in production, set the `DATABASE_URL` environment variable:
+```bash
+export DATABASE_URL="postgresql://medinear_user:secure_password@db-host:5432/medinear_prod"
+```
+
+### 2. Gunicorn WSGI Execution
+Start the production WSGI server with worker processes:
+```bash
+gunicorn --workers 4 --bind 0.0.0.0:5000 --timeout 60 app:app
+```
+
+### 3. Nginx Reverse Proxy Configuration Snippet
+```nginx
+server {
+    listen 80;
+    server_name medinear.ai www.medinear.ai;
+
+    client_max_body_size 10M;
+
+    location / {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+---
+
+## 🛡️ Medical Disclaimer & Regulatory Notice
+MediNear AI is an informational discovery, triage, and delivery navigation prototype. It does **not** provide formal medical advice, clinical diagnoses, or prescription generation. All pharmaceutical items are dispensed exclusively by licensed retail pharmacy partners in accordance with the Drugs and Cosmetics Act. In an acute medical emergency, contact national emergency helplines **108** or **112**, or proceed directly to North Bengal Medical College and Hospital (NBMCH), Siliguri.

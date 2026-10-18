@@ -1,6 +1,23 @@
 {% extends 'base.html' %}
 
-{% block title %}Find Verified Doctors &amp; Specialists — MediNear AI{% endblock %}
+{% block title %}Find Verified Doctors &amp; Specialists in Siliguri — MediNear AI{% endblock %}
+
+{% block extra_css %}
+<style>
+  .badge-sample-data {
+    background-color: #F1F5F9;
+    color: #475569;
+    border: 1px solid #CBD5E1;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
 <!-- Search & Filter Header -->
@@ -8,29 +25,40 @@
   <div class="container">
     <div class="row align-items-center mb-3">
       <div class="col-md-7">
-        <h1 class="h3 fw-bold mb-1">Find Verified Doctors &amp; Specialists</h1>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge bg-primary-subtle text-primary border"><i class="bi bi-geo-alt-fill"></i> Siliguri, West Bengal</span>
+          <span class="badge-sample-data"><i class="bi bi-shield-check"></i> Verified Demonstration Directory</span>
+        </div>
+        <h1 class="h3 fw-bold mb-1">Find Verified Doctors in Siliguri</h1>
         <p class="text-muted mb-0" style="font-size: 0.95rem;">
-          Browse verified medical practitioners by specialty, proximity, and consultation fees.
+          Discover medical specialists across 10 Siliguri localities with real-time distance and consultation availability.
         </p>
       </div>
       <div class="col-md-5 text-md-end mt-3 mt-md-0">
-        <span class="badge bg-light text-dark border p-2">
-          <i class="bi bi-shield-check text-success"></i> Medical Council Verified Directory
-        </span>
+        <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="doctorPageDetectBtn">
+          <i class="bi bi-crosshair"></i> Detect My Location
+        </button>
+        <button type="button" class="btn btn-light btn-sm border ms-1" data-bs-toggle="modal" data-bs-target="#changeLocationModal">
+          <i class="bi bi-geo-alt text-primary"></i> <span class="current-location-text">{{ selected_locality or 'All Siliguri' }}</span>
+        </button>
       </div>
     </div>
 
     <!-- Filter Form -->
     <form id="doctorsFilterForm" class="row g-2 align-items-center" method="GET" action="{{ url_for('doctors') }}">
-      <!-- Search Input -->
-      <div class="col-lg-4 col-md-6">
+      <input type="hidden" name="lat" id="doctorFormLat" value="{{ user_lat or '' }}">
+      <input type="hidden" name="lng" id="doctorFormLng" value="{{ user_lng or '' }}">
+      <input type="hidden" name="city" value="Siliguri">
+
+      <!-- 1. Search Keyword -->
+      <div class="col-lg-3 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-search icon"></i>
           <input type="text" class="form-control" id="searchKeyword" name="q" value="{{ query or '' }}" placeholder="Doctor name, clinic, or condition...">
         </div>
       </div>
 
-      <!-- Specialty Dropdown -->
+      <!-- 2. Specialty Dropdown -->
       <div class="col-lg-3 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-person-badge icon"></i>
@@ -42,23 +70,41 @@
             <option value="Dentist" {% if selected_specialty == 'Dentist' %}selected{% endif %}>Dentist</option>
             <option value="Pediatrician" {% if selected_specialty == 'Pediatrician' %}selected{% endif %}>Pediatrician</option>
             <option value="Eye Specialist" {% if selected_specialty == 'Eye Specialist' %}selected{% endif %}>Eye Specialist</option>
+            <option value="Orthopedic" {% if selected_specialty == 'Orthopedic' %}selected{% endif %}>Orthopedic</option>
+            <option value="ENT Specialist" {% if selected_specialty == 'ENT Specialist' %}selected{% endif %}>ENT Specialist</option>
+            <option value="Gynecologist" {% if selected_specialty == 'Gynecologist' %}selected{% endif %}>Gynecologist</option>
           </select>
         </div>
       </div>
 
-      <!-- City Filter with Geolocation trigger -->
-      <div class="col-lg-3 col-md-6">
+      <!-- 3. Siliguri Locality Selector -->
+      <div class="col-lg-2 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-geo-alt icon"></i>
-          <input type="text" class="form-control pe-5" id="cityFilter" name="city" value="{{ selected_city or '' }}" placeholder="City / Locality">
-          <button type="button" class="btn-locate-me position-absolute end-0 me-2" data-target-input="cityFilter" title="Use current location">
-            <i class="bi bi-crosshair"></i> Auto
-          </button>
+          <input list="docLocalitiesList" type="text" class="form-control" id="localityFilter" name="locality" value="{{ selected_locality or '' }}" placeholder="Siliguri Locality">
+          <datalist id="docLocalitiesList">
+            {% for loc in siliguri_localities %}
+            <option value="{{ loc.name }}">{{ loc.name }}</option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
 
-      <!-- Filter Submit & Reset -->
-      <div class="col-lg-2 col-md-6 d-flex gap-2">
+      <!-- 4. Search Radius Selector -->
+      <div class="col-lg-2 col-md-3 col-6">
+        <div class="search-input-group">
+          <i class="bi bi-compass icon"></i>
+          <select class="form-select radius-selector" name="radius" id="doctorRadiusFilter">
+            <option value="">Any Radius</option>
+            {% for r in radius_options %}
+            <option value="{{ r }}" {% if (selected_radius|string) == (r|string) %}selected{% endif %}>{{ r }} km radius</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <!-- 5. Submit & Reset -->
+      <div class="col-lg-2 col-md-3 col-6 d-flex gap-2">
         <button type="submit" class="btn btn-primary-teal flex-grow-1" id="applyFiltersBtn">
           <i class="bi bi-funnel"></i> Filter
         </button>
@@ -75,22 +121,22 @@
   <!-- Sort & Result Counts Bar -->
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <div>
-      <span class="fw-bold text-dark" id="resultsCount">{{ doctors|length }}</span>
-      <span class="text-muted">doctors found</span>
-      {% if query or selected_specialty or selected_city %}
-        <span class="badge bg-light text-muted ms-2 border">Filtered Results</span>
+      <span class="fw-bold text-dark fs-5" id="resultsCount">{{ doctors|length }}</span>
+      <span class="text-muted">practitioners found in Siliguri region</span>
+      {% if query or selected_specialty or selected_locality or selected_radius %}
+        <span class="badge bg-light text-muted ms-2 border">Filtered</span>
       {% endif %}
     </div>
 
     <!-- Sort Options Dropdown -->
     <div class="d-flex align-items-center gap-2">
       <label for="sortSelector" class="text-muted mb-0 fw-medium" style="font-size: 0.88rem;">Sort By:</label>
-      <select class="form-select form-select-sm" id="sortSelector" style="width: 200px;">
-        <option value="distance_asc" selected>Nearest Distance</option>
-        <option value="rating_desc">Highest Rated</option>
-        <option value="experience_desc">Most Experienced</option>
-        <option value="fee_asc">Consultation Fee: Low to High</option>
-        <option value="fee_desc">Consultation Fee: High to Low</option>
+      <select class="form-select form-select-sm" id="sortSelector" style="width: 210px;">
+        <option value="distance_asc" {% if current_sort == 'distance_asc' %}selected{% endif %}>Nearest Distance (GPS)</option>
+        <option value="rating_desc" {% if current_sort == 'rating_desc' %}selected{% endif %}>Highest Rated</option>
+        <option value="experience_desc" {% if current_sort == 'experience_desc' %}selected{% endif %}>Most Experienced</option>
+        <option value="fee_asc" {% if current_sort == 'fee_asc' %}selected{% endif %}>Consultation Fee: Low to High</option>
+        <option value="fee_desc" {% if current_sort == 'fee_desc' %}selected{% endif %}>Consultation Fee: High to Low</option>
       </select>
     </div>
   </div>
@@ -100,7 +146,7 @@
     <div class="spinner-border text-primary" role="status">
       <span class="visually-hidden">Loading doctors...</span>
     </div>
-    <div class="text-muted mt-2">Searching verified doctors...</div>
+    <div class="text-muted mt-2">Searching Siliguri doctors...</div>
   </div>
 
   <!-- Doctors Card Grid -->
@@ -109,8 +155,9 @@
     <div class="col-lg-4 col-md-6 doctor-listing-item"
          data-name="{{ doctor.name|lower }}"
          data-specialty="{{ doctor.specialty }}"
+         data-locality="{{ (doctor.locality or '')|lower }}"
          data-city="{{ doctor.city|lower }}"
-         data-distance="{{ doctor.distance_km }}"
+         data-distance="{% if doctor_distances and doctor_distances.get(doctor.id) is not none %}{{ doctor_distances[doctor.id] }}{% else %}{{ doctor.distance_km }}{% endif %}"
          data-rating="{{ doctor.rating }}"
          data-experience="{{ doctor.experience_years }}"
          data-fee="{{ doctor.consultation_fee or 9999 }}">
@@ -140,18 +187,24 @@
               <span>&bull;</span>
               <span>{{ doctor.experience_years }} yrs exp</span>
               <span>&bull;</span>
-              <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ doctor.distance_km }} km</span>
+              <!-- Distance Badge Calculated via Haversine -->
+              {% if doctor_distances and doctor_distances.get(doctor.id) is not none %}
+                <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ "%.1f"|format(doctor_distances[doctor.id]) }} km</span>
+              {% else %}
+                <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ doctor.distance_km }} km</span>
+              {% endif %}
             </div>
           </div>
         </div>
 
-        <!-- Verification Badge -->
-        <div class="mb-2">
+        <!-- Verification & Demonstration Badges -->
+        <div class="d-flex align-items-center justify-content-between mb-2">
           {% if doctor.verification_status %}
-            <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified Medical Practitioner</span>
+            <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified Practitioner</span>
           {% else %}
             <span class="badge-pending"><i class="bi bi-clock-history"></i> Verification In Progress</span>
           {% endif %}
+          <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Demonstration</span>
         </div>
 
         <!-- Clinic Address Box -->
@@ -159,11 +212,11 @@
           <div class="clinic-name">{{ doctor.clinic_name }}</div>
           <div class="clinic-address">
             <i class="bi bi-geo-alt-fill text-primary"></i>
-            <span>{{ doctor.clinic_address }}, {{ doctor.city }}</span>
+            <span>{{ doctor.clinic_address }}, {{ doctor.locality }}, Siliguri</span>
           </div>
         </div>
 
-        <!-- Availability Strip (Shown only when present) -->
+        <!-- Availability Strip -->
         <div class="doctor-availability {% if doctor.available_today %}availability-open{% else %}availability-closed{% endif %}">
           <i class="bi {% if doctor.available_today %}bi-clock-fill text-success{% else %}bi-calendar-event text-secondary{% endif %}"></i>
           <span>{{ doctor.availability_info }}</span>
@@ -186,8 +239,12 @@
             {% endif %}
           </div>
           <div class="d-flex gap-2">
+            <!-- OpenStreetMap Directions Link -->
+            <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ doctor.latitude }}%2C{{ doctor.longitude }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm" title="Get directions in OpenStreetMap">
+              <i class="bi bi-cursor-fill"></i> Route
+            </a>
             <a href="{{ url_for('doctor_details', doctor_id=doctor.id) }}" class="btn btn-outline-teal btn-sm">
-              View Profile
+              Profile
             </a>
             <button type="button" class="btn btn-primary-teal btn-sm btn-request-appointment-modal" data-doctor-id="{{ doctor.id }}" data-doctor-name="{{ doctor.name }}" data-doctor-specialty="{{ doctor.specialty }}" data-doctor-fee="{{ doctor.consultation_fee }}">
               Request
@@ -204,9 +261,9 @@
     <div class="empty-state-icon">
       <i class="bi bi-person-slash"></i>
     </div>
-    <h3 class="empty-state-title">No Healthcare Providers Found</h3>
+    <h3 class="empty-state-title">No Healthcare Providers Found in Selected Radius</h3>
     <p class="empty-state-desc">
-      We couldn't find any doctors matching your current filters. Try expanding your search area or selecting "All Specialties".
+      We couldn't find any doctors matching your current filters in Siliguri. Try expanding your search radius to 20 km or selecting "All Specialties".
     </p>
     <div class="d-flex justify-content-center gap-2">
       <a href="{{ url_for('doctors') }}" class="btn btn-primary-teal">
@@ -226,4 +283,42 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/doctors.js') }}"></script>
 <script src="{{ url_for('static', filename='js/appointments.js') }}"></script>
+<script>
+  // Sync location detection with doctor filter form
+  document.addEventListener('DOMContentLoaded', () => {
+    const curLoc = window.MediNearLocation ? window.MediNearLocation.get() : null;
+    if (curLoc) {
+      const latEl = document.getElementById('doctorFormLat');
+      const lngEl = document.getElementById('doctorFormLng');
+      if (latEl && !latEl.value) latEl.value = curLoc.lat || '';
+      if (lngEl && !lngEl.value) lngEl.value = curLoc.lng || '';
+    }
+
+    const docDetectBtn = document.getElementById('doctorPageDetectBtn');
+    if (docDetectBtn) {
+      docDetectBtn.addEventListener('click', () => {
+        if (window.MediNearLocation) {
+          window.MediNearLocation.detect((loc) => {
+            const latEl = document.getElementById('doctorFormLat');
+            const lngEl = document.getElementById('doctorFormLng');
+            if (latEl) latEl.value = loc.lat;
+            if (lngEl) lngEl.value = loc.lng;
+            // Optionally auto-submit to recalculate distances
+            document.getElementById('doctorsFilterForm').submit();
+          });
+        }
+      });
+    }
+
+    // Connect sortSelector to submit or sort
+    const sortSel = document.getElementById('sortSelector');
+    if (sortSel) {
+      sortSel.addEventListener('change', function() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('sort', this.value);
+        window.location.href = url.toString();
+      });
+    }
+  });
+</script>
 {% endblock %}

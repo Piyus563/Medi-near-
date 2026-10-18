@@ -46,4 +46,7 @@ Desktop.ini
 *.log
 scratch/
 instance/*.db
+instance/*.db-journal
 !instance/.gitkeep
+.pytest_cache/
+

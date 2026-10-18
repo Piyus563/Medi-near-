@@ -1,0 +1,141 @@
+{% extends 'base.html' %}
+
+{% block title %}Contact &amp; Healthcare Helpdesk — MediNear AI Siliguri{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+  <!-- Header -->
+  <div class="text-center mb-5">
+    <div class="badge-specialty mb-2">
+      <i class="bi bi-chat-dots-fill"></i> Get in Touch
+    </div>
+    <h1 class="display-6 fw-bold text-dark mb-2">Contact MediNear AI &amp; Siliguri Helpdesk</h1>
+    <p class="text-muted max-w-700 mx-auto" style="font-size: 0.95rem;">
+      Have feedback, need technical support, or represent a clinic/pharmacy in Siliguri wanting to verify your listing? Reach out to our project team.
+    </p>
+  </div>
+
+  <div class="row g-5">
+    <!-- Contact Form Column -->
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-4 p-md-5 bg-white">
+        <h3 class="h5 fw-bold text-dark mb-1">Send Us a Message</h3>
+        <p class="text-muted small mb-4">We usually respond within 24 hours during working days.</p>
+
+        <form method="POST" action="{{ url_for('contact') }}" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label for="contactName" class="form-label fw-semibold text-dark small">Your Name <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="contactName" name="name" value="{{ current_user.name if current_user else '' }}" placeholder="e.g. Ananya Das" required>
+            </div>
+
+            <div class="col-md-6">
+              <label for="contactEmail" class="form-label fw-semibold text-dark small">Email Address <span class="text-danger">*</span></label>
+              <input type="email" class="form-control" id="contactEmail" name="email" value="{{ current_user.email if current_user else '' }}" placeholder="ananya@example.com" required>
+            </div>
+
+            <div class="col-md-6">
+              <label for="contactPhone" class="form-label fw-semibold text-dark small">Mobile Phone</label>
+              <div class="input-group">
+                <span class="input-group-text bg-light text-muted small">+91</span>
+                <input type="tel" class="form-control" id="contactPhone" name="phone" placeholder="98765 43210">
+              </div>
+            </div>
+
+            <div class="col-md-6">
+              <label for="contactLocality" class="form-label fw-semibold text-dark small">Siliguri Locality</label>
+              <select class="form-select" id="contactLocality" name="locality">
+                <option value="Sevoke Road">Sevoke Road</option>
+                <option value="Hill Cart Road">Hill Cart Road</option>
+                <option value="Pradhan Nagar">Pradhan Nagar</option>
+                <option value="Matigara">Matigara</option>
+                <option value="Salugara">Salugara</option>
+                <option value="Bhaktinagar">Bhaktinagar</option>
+                <option value="Hakim Para">Hakim Para</option>
+                <option value="Champasari">Champasari</option>
+                <option value="Shiv Mandir">Shiv Mandir</option>
+                <option value="Bagdogra">Bagdogra</option>
+                <option value="Other">Other / Outside Siliguri</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label for="contactSubject" class="form-label fw-semibold text-dark small">Subject <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="contactSubject" name="subject" placeholder="e.g. Doctor Listing Verification / Clinic Onboarding" required>
+            </div>
+
+            <div class="col-12">
+              <label for="contactMessage" class="form-label fw-semibold text-dark small">Message <span class="text-danger">*</span></label>
+              <textarea class="form-control" id="contactMessage" name="message" rows="4" placeholder="Write your inquiry or feedback here..." required></textarea>
+            </div>
+
+            <div class="col-12 mt-4">
+              <button type="submit" class="btn btn-primary-teal px-4 py-2 fw-semibold">
+                <i class="bi bi-send-fill me-1"></i> Send Inquiry
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Contact Info & Emergency Hubs Column -->
+    <div class="col-lg-5">
+      <!-- Emergency Helpline Card -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-danger bg-opacity-10 border border-danger border-opacity-25">
+        <div class="d-flex align-items-center gap-2 mb-2 text-danger fw-bold">
+          <i class="bi bi-exclamation-octagon-fill fs-5"></i>
+          <span>Immediate Emergency Numbers</span>
+        </div>
+        <p class="text-dark small mb-3">
+          For acute chest pain, trauma, snakebite, or severe medical emergencies in Siliguri:
+        </p>
+        <div class="d-flex flex-column gap-2">
+          <a href="tel:108" class="btn btn-danger btn-sm text-start fw-bold">
+            <i class="bi bi-telephone-fill me-2"></i> Dial 108 — Ambulance Emergency
+          </a>
+          <a href="tel:112" class="btn btn-outline-danger btn-sm text-start fw-bold">
+            <i class="bi bi-shield-fill-plus me-2"></i> Dial 112 — National Emergency Helpline
+          </a>
+          <a href="tel:03532585400" class="btn btn-light btn-sm text-start text-dark border">
+            <i class="bi bi-hospital me-2"></i> NBMCH Sushrutanagar: 0353-2585400
+          </a>
+          <a href="tel:03532532555" class="btn btn-light btn-sm text-start text-dark border">
+            <i class="bi bi-hospital me-2"></i> Siliguri District Hospital: 0353-2532555
+          </a>
+        </div>
+      </div>
+
+      <!-- Project Office & Contact Info -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+        <h4 class="h6 fw-bold text-dark mb-3">MediNear AI Project Desk</h4>
+        <ul class="list-unstyled mb-0 d-flex flex-column gap-3" style="font-size: 0.9rem;">
+          <li class="d-flex align-items-start gap-3">
+            <i class="bi bi-geo-alt-fill text-primary fs-5 mt-1"></i>
+            <div>
+              <strong>Academic &amp; Development Base:</strong>
+              <div class="text-muted">BTech CSE Project Lab, Siliguri Corridor, West Bengal, India - 734001</div>
+            </div>
+          </li>
+          <li class="d-flex align-items-start gap-3">
+            <i class="bi bi-envelope-fill text-primary fs-5 mt-1"></i>
+            <div>
+              <strong>Email Support:</strong>
+              <div class="text-muted"><a href="mailto:support@medinear.ai" class="text-decoration-none text-muted">support@medinear.ai</a></div>
+            </div>
+          </li>
+          <li class="d-flex align-items-start gap-3">
+            <i class="bi bi-clock-fill text-primary fs-5 mt-1"></i>
+            <div>
+              <strong>Operational Hours:</strong>
+              <div class="text-muted">Monday – Saturday: 9:00 AM – 7:00 PM IST</div>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

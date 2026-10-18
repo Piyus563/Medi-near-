@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+
+{% block title %}Privacy Policy &amp; Medical Disclaimer — MediNear AI{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+  <!-- Title -->
+  <div class="text-center mb-5">
+    <div class="badge-specialty mb-2">
+      <i class="bi bi-shield-check"></i> Compliance, Ethics &amp; Transparency
+    </div>
+    <h1 class="display-6 fw-bold text-dark mb-2">Privacy Policy &amp; Medical Disclaimer</h1>
+    <p class="text-muted max-w-700 mx-auto" style="font-size: 0.95rem;">
+      Last Updated: October 2026 &bull; MediNear AI Prototype Governance
+    </p>
+  </div>
+
+  <div class="row justify-content-center">
+    <div class="col-lg-10">
+      <!-- Section 1: Crucial Medical Disclaimer Banner -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-warning bg-opacity-10 border border-warning border-opacity-25" id="disclaimer">
+        <div class="d-flex align-items-start gap-3">
+          <i class="bi bi-exclamation-triangle-fill text-warning fs-3 flex-shrink-0 mt-1"></i>
+          <div>
+            <h2 class="h5 fw-bold text-dark mb-2">1. Mandatory Medical &amp; Clinical Disclaimer</h2>
+            <p class="text-secondary mb-2" style="font-size: 0.92rem; line-height: 1.6;">
+              <strong>MediNear AI is an informational discovery and healthcare navigation prototype.</strong> It is strictly designed to help users identify medical specialties and discover healthcare facilities (doctors, hospitals, and pharmacies) in the Siliguri region.
+            </p>
+            <ul class="text-secondary small mb-3">
+              <li>MediNear AI does <strong>NOT</strong> provide medical diagnoses, clinical treatment plans, or drug prescriptions.</li>
+              <li>Symptom suggestions provided by the AI Assistant are navigational heuristics based on medical specialty taxonomies, not confirmed diagnoses.</li>
+              <li>Never disregard professional clinical medical advice or delay seeking it because of information found on this platform.</li>
+              <li><strong>Acute Emergencies:</strong> If you experience chest pain, shortness of breath, sudden numbness, uncontrolled bleeding, or trauma, contact emergency medical response immediately by calling <strong>108</strong> or <strong>112</strong>, or proceed directly to North Bengal Medical College &amp; Hospital (NBMCH) or Siliguri District Hospital.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Demo Data Disclosure -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white">
+        <h3 class="h5 fw-bold text-dark mb-3"><i class="bi bi-database-check text-primary me-2"></i>2. Prototype &amp; Synthetic Demonstration Data</h3>
+        <p class="text-secondary" style="font-size: 0.92rem; line-height: 1.6;">
+          This application is a third-year BTech Computer Science &amp; Engineering project and prototype. In accordance with ethical data practices:
+        </p>
+        <ul class="text-secondary small mb-0">
+          <li>Doctor profiles, clinic hours, consultation fees, and pharmacy stock entries are synthetic demonstration data clearly marked with <code>is_sample_data=True</code>.</li>
+          <li>We never invent real doctors' personal mobile numbers or fabricate false medical credentials. Phone numbers provided in demo records are simulated helpdesk lines or verified institutional public switchboards (such as NBMCH Sushrutanagar).</li>
+          <li>Live medicine inventory indicates demonstration status. Patients must always confirm emergency medicine availability directly with physical pharmacies before traveling.</li>
+        </ul>
+      </div>
+
+      <!-- Section 3: Data Protection & Privacy -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white">
+        <h3 class="h5 fw-bold text-dark mb-3"><i class="bi bi-lock-fill text-success me-2"></i>3. Patient Data Protection &amp; DISHA/HIPAA Alignment</h3>
+        <p class="text-secondary" style="font-size: 0.92rem; line-height: 1.6;">
+          MediNear AI respects patient privacy and follows digital health security guidelines inspired by DISHA (Digital Information Security in Healthcare Act) and HIPAA standards:
+        </p>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light h-100">
+              <h6 class="fw-bold text-dark"><i class="bi bi-key-fill text-primary"></i> Cryptographic Password Hashing</h6>
+              <p class="text-muted small mb-0">User passwords are never stored in plaintext. They are cryptographically hashed using PBKDF2 with SHA-256 and salted via Werkzeug security modules.</p>
+            </div>
+          </div>
+
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light h-100">
+              <h6 class="fw-bold text-dark"><i class="bi bi-person-bounding-box text-primary"></i> Record Access Isolation</h6>
+              <p class="text-muted small mb-0">Appointment booking history is strictly compartmentalized. Authenticated patients can only inspect and manage their own bookings. Access to other patients' records is rejected at the API layer.</p>
+            </div>
+          </div>
+
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light h-100">
+              <h6 class="fw-bold text-dark"><i class="bi bi-shield-shaded text-primary"></i> CSRF State-Change Protection</h6>
+              <p class="text-muted small mb-0">All state-changing POST forms and API mutations are safeguarded by cryptographic Flask-WTF CSRF tokens to prevent cross-site request forgery.</p>
+            </div>
+          </div>
+
+          <div class="col-md-6">
+            <div class="p-3 rounded-3 bg-light h-100">
+              <h6 class="fw-bold text-dark"><i class="bi bi-pin-map text-primary"></i> Location Privacy by Design</h6>
+              <p class="text-muted small mb-0">Browser geolocation coordinates are evaluated locally for distance sorting and are never logged or sold to third-party ad networks.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 4: Location Services & External Mapping -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white">
+        <h3 class="h5 fw-bold text-dark mb-3"><i class="bi bi-geo-alt-fill text-danger me-2"></i>4. Geolocation &amp; OpenStreetMap Attribution</h3>
+        <p class="text-secondary" style="font-size: 0.92rem; line-height: 1.6;">
+          MediNear AI utilizes the HTML5 Geolocation API with explicit user consent. If permission is denied or coordinates are unavailable, the system defaults smoothly to manual Siliguri locality selection (Sevoke Road, Matigara, Pradhan Nagar, Hill Cart Road, etc.) without disabling any application features. Maps and navigation directions are powered by OpenStreetMap contributors and OSRM under the Open Database License (ODbL).
+        </p>
+      </div>
+
+      <!-- Section 5: Contact for Privacy Concerns -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-light">
+        <h3 class="h5 fw-bold text-dark mb-2">5. Privacy Inquiries &amp; Data Rectification</h3>
+        <p class="text-secondary small mb-3">
+          For queries regarding data privacy, listing verification, or academic project evaluation, please contact:
+        </p>
+        <div class="d-flex align-items-center gap-3">
+          <a href="{{ url_for('contact') }}" class="btn btn-outline-teal btn-sm">
+            <i class="bi bi-envelope"></i> Contact Privacy Officer
+          </a>
+          <span class="text-muted small">&bull; Email: privacy@medinear.ai</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

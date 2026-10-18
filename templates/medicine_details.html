@@ -1,0 +1,214 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ product.name }} — Buy in Siliguri | MediNear AI{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Breadcrumb -->
+  <nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb" style="font-size: 0.85rem;">
+      <li class="breadcrumb-item"><a href="{{ url_for('index') }}" class="text-decoration-none">Home</a></li>
+      <li class="breadcrumb-item"><a href="{{ url_for('medicines') }}" class="text-decoration-none">Medicines</a></li>
+      <li class="breadcrumb-item"><a href="{{ url_for('medicines', category=product.category) }}" class="text-decoration-none">{{ product.category }}</a></li>
+      <li class="breadcrumb-item active" aria-current="page">{{ product.name }}</li>
+    </ol>
+  </nav>
+
+  <div class="row g-4">
+    <!-- Left Column: Product Image & Quick Add Card -->
+    <div class="col-lg-5">
+      <div class="card border shadow-sm rounded-4 p-4 text-center sticky-top" style="top: 80px;">
+        <div class="bg-light rounded-3 p-4 mb-3 d-flex align-items-center justify-content-center" style="height: 280px;">
+          <img src="{{ product.image_url }}" alt="{{ product.name }}" class="img-fluid" style="max-height: 220px; object-fit: contain;" onerror="this.src='/static/images/doctor-placeholder.svg'">
+        </div>
+
+        <div class="d-flex justify-content-between align-items-baseline mb-3">
+          <div>
+            <span class="fs-3 fw-bold text-dark">₹{{ "%.2f"|format(product.selling_price) }}</span>
+            {% if product.base_mrp > product.selling_price %}
+              <span class="text-muted text-decoration-line-through ms-2">MRP ₹{{ "%.2f"|format(product.base_mrp) }}</span>
+              <span class="badge bg-success ms-2">{{ product.discount_percent }}% OFF</span>
+            {% endif %}
+          </div>
+          <span class="text-muted small">Inclusive of all taxes</span>
+        </div>
+
+        {% if product.is_in_stock %}
+          <div class="d-grid gap-2">
+            <button type="button" class="btn btn-primary-teal btn-lg fw-bold d-flex align-items-center justify-content-center gap-2 add-to-cart-direct-btn" data-product-id="{{ product.id }}">
+              <i class="bi bi-cart-plus-fill"></i> Add to Cart &bull; Quick Delivery
+            </button>
+            <a href="{{ url_for('cart_view') }}" class="btn btn-outline-teal btn-sm">Go to Cart</a>
+          </div>
+        {% else %}
+          <button type="button" class="btn btn-secondary btn-lg disabled" disabled>Out of Stock</button>
+        {% endif %}
+
+        <div class="border-top pt-3 mt-3 text-start small text-muted">
+          <div><i class="bi bi-truck text-primary me-2"></i> Express delivery in 35-45 minutes in Siliguri</div>
+          <div class="mt-1"><i class="bi bi-shield-check text-success me-2"></i> 100% genuine sourced from licensed pharmacies</div>
+          <div class="mt-1"><i class="bi bi-arrow-return-left text-info me-2"></i> Easy return if damaged or unsealed</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Clinical Details & Participating Pharmacies -->
+    <div class="col-lg-7">
+      <div class="card border shadow-sm rounded-4 p-4 mb-4">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <span class="badge bg-secondary-subtle text-secondary">{{ product.category }}</span>
+          {% if product.is_prescription_required %}
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+              <i class="bi bi-file-earmark-medical"></i> Prescription Required (Schedule H/H1)
+            </span>
+          {% else %}
+            <span class="badge bg-success-subtle text-success border border-success-subtle">
+              <i class="bi bi-check-circle"></i> Over The Counter (OTC)
+            </span>
+          {% endif %}
+        </div>
+
+        <h1 class="h2 fw-bold text-dark mb-1">{{ product.name }}</h1>
+        <div class="text-muted fw-semibold mb-3">{{ product.generic_name }}</div>
+
+        <div class="row g-2 mb-4 bg-light p-3 rounded-3" style="font-size: 0.88rem;">
+          <div class="col-sm-6"><strong>Brand / Marketer:</strong> {{ product.brand }}</div>
+          <div class="col-sm-6"><strong>Manufacturer:</strong> {{ product.manufacturer or product.brand }}</div>
+          <div class="col-sm-6"><strong>Pack Size:</strong> {{ product.pack_size }}</div>
+          <div class="col-sm-6"><strong>Dosage Form:</strong> {{ product.dosage_form }}</div>
+        </div>
+
+        {% if product.is_prescription_required %}
+          <div class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle-fill fs-5 mt-1 flex-shrink-0"></i>
+            <div style="font-size: 0.88rem;">
+              <strong>Prescription Regulatory Notice:</strong>
+              This is a Schedule prescription medication. As per Drugs and Cosmetics Act regulations, a valid doctor's prescription must be uploaded before order fulfillment. Our licensed pharmacist will verify the document.
+            </div>
+          </div>
+        {% endif %}
+
+        <!-- Product Overview & Medical Information -->
+        <h2 class="h5 fw-bold mb-2">Therapeutic Overview</h2>
+        <p class="text-secondary" style="line-height: 1.7;">{{ product.description }}</p>
+
+        {% if product.usage_instructions %}
+          <h2 class="h5 fw-bold mb-2 mt-3">Usage Guidelines</h2>
+          <p class="text-secondary" style="line-height: 1.7;">{{ product.usage_instructions }}</p>
+        {% endif %}
+
+        {% if product.side_effects %}
+          <h2 class="h5 fw-bold mb-2 mt-3">Possible Side Effects & Precautions</h2>
+          <p class="text-secondary" style="line-height: 1.7;">{{ product.side_effects }}</p>
+        {% endif %}
+      </div>
+
+      <!-- Participating Siliguri Pharmacies in Stock -->
+      <div class="card border shadow-sm rounded-4 p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-0">Available at Siliguri Pharmacies</h2>
+            <div class="text-muted small">Live hyperlocal inventory verified within your selected radius</div>
+          </div>
+          <span class="badge bg-primary-subtle text-primary">{{ pharmacy_stocks|length }} Pharmacies Stocking</span>
+        </div>
+
+        <div class="list-group list-group-flush">
+          {% for stock in pharmacy_stocks %}
+            <div class="list-group-item px-0 py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-3">
+              <div>
+                <h3 class="h6 fw-bold mb-1">{{ stock.pharmacy.name }}</h3>
+                <div class="text-muted small">
+                  <i class="bi bi-geo-alt text-danger"></i> {{ stock.pharmacy.locality }}, Siliguri &bull;
+                  <span class="fw-semibold text-dark">~{{ "%.1f"|format(stock.distance_km) }} km away</span>
+                </div>
+                <div class="small mt-1 text-secondary">
+                  <span class="badge bg-light text-dark border me-1"><i class="bi bi-clock"></i> {{ stock.pharmacy.opening_time }} - {{ stock.pharmacy.closing_time }}</span>
+                  {% if stock.is_available %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                      <i class="bi bi-box-seam"></i> In Stock ({{ stock.available_stock }} units)
+                    </span>
+                  {% else %}
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Out of Stock</span>
+                  {% endif %}
+                </div>
+              </div>
+
+              <div class="d-flex align-items-center gap-3">
+                <div class="text-end">
+                  <div class="fw-bold fs-6">₹{{ "%.2f"|format(stock.unit_price) }}</div>
+                  <div class="text-muted" style="font-size: 0.72rem;">Unit Price</div>
+                </div>
+                {% if stock.is_available %}
+                  <button type="button" class="btn btn-outline-teal btn-sm fw-semibold add-pharmacy-item-btn" data-product-id="{{ product.id }}" data-pharmacy-id="{{ stock.pharmacy.id }}">
+                    <i class="bi bi-cart-plus"></i> Select Pharmacy
+                  </button>
+                {% else %}
+                  <button type="button" class="btn btn-light btn-sm disabled border" disabled>Unavailable</button>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function handleAddToCart(btn, prodId, pharmId) {
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    btn.disabled = true;
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    fetch('/api/cart/add', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken
+      },
+      body: JSON.stringify({ product_id: parseInt(prodId), pharmacy_id: pharmId ? parseInt(pharmId) : null, quantity: 1 })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        btn.innerHTML = '<i class="bi bi-check2"></i> Added!';
+        btn.classList.add('btn-success');
+        setTimeout(() => {
+          btn.innerHTML = originalText;
+          btn.classList.remove('btn-success');
+          btn.disabled = false;
+        }, 1500);
+
+        const badge = document.getElementById('navCartBadge');
+        if (badge) badge.innerText = data.cart_count;
+        if (typeof showToast === 'function') showToast(data.message, 'success');
+      } else {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+        alert(data.message || 'Could not add to cart.');
+      }
+    })
+    .catch(err => {
+      btn.innerHTML = originalText;
+      btn.disabled = false;
+      console.error(err);
+    });
+  }
+
+  document.querySelectorAll('.add-to-cart-direct-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      handleAddToCart(this, this.getAttribute('data-product-id'), null);
+    });
+  });
+
+  document.querySelectorAll('.add-pharmacy-item-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      handleAddToCart(this, this.getAttribute('data-product-id'), this.getAttribute('data-pharmacy-id'));
+    });
+  });
+</script>
+{% endblock %}

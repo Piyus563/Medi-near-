@@ -418,26 +418,70 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Deactivate provider
+  // Delete / suspend provider
   document.querySelectorAll('.btn-deactivate-provider').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      const docId = btn.getAttribute('data-id');
       const name = btn.getAttribute('data-name');
-      if (confirm(`Are you sure you want to suspend provider: ${name}?`)) {
-        const row = btn.closest('tr');
-        if (row) {
-          row.style.opacity = '0.3';
-          row.style.pointerEvents = 'none';
+      if (!confirm(`Are you sure you want to remove provider ${name} from SQLite database?`)) return;
+
+      try {
+        const res = await fetch(`/api/admin/providers/${docId}/delete`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
+          }
+        });
+        const result = await res.json();
+        if (res.ok && result.success) {
+          const row = btn.closest('tr');
+          if (row) row.remove();
+          const kpi = document.getElementById('kpiTotalDoctors');
+          if (kpi) kpi.textContent = Math.max(0, parseInt(kpi.textContent, 10) - 1);
+          showToast(`Provider ${name} removed from database.`, 'success');
+        } else {
+          showToast(result.message || 'Error deleting provider.', 'warning');
         }
-        showToast(`Provider ${name} has been suspended from the directory.`, 'info');
+      } catch (err) {
+        showToast('Connection error removing provider.', 'error');
       }
     });
   });
 
-  // Edit provider modal alert
+  // Edit provider fee
   document.querySelectorAll('.btn-edit-provider').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
+      const docId = btn.getAttribute('data-id');
       const name = btn.getAttribute('data-name');
-      showToast(`Editing modal for ${name} opened. Connects to Flask PUT /api/providers endpoint.`, 'info');
+      const currentFee = btn.getAttribute('data-fee') || '600';
+      const newFee = prompt(`Update consultation fee (₹) for Dr. ${name}:`, currentFee);
+      if (newFee === null || newFee.trim() === '') return;
+
+      try {
+        const res = await fetch(`/api/admin/providers/${docId}/update`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
+          },
+          body: JSON.stringify({ consultation_fee: parseInt(newFee, 10) })
+        });
+        const result = await res.json();
+        if (res.ok && result.success) {
+          btn.setAttribute('data-fee', newFee);
+          const row = btn.closest('tr');
+          if (row) {
+            const feeCell = row.children[3];
+            if (feeCell) feeCell.innerHTML = `<span class="fw-semibold text-primary">₹${newFee}</span>`;
+          }
+          showToast(`Consultation fee for Dr. ${name} updated to ₹${newFee} in SQLite database.`, 'success');
+        } else {
+          showToast(result.message || 'Error updating fee.', 'warning');
+        }
+      } catch (err) {
+        showToast('Connection error updating fee.', 'error');
+      }
     });
   });
 

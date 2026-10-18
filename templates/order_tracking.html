@@ -1,0 +1,317 @@
+{% extends 'base.html' %}
+
+{% block title %}Track Order {{ order.order_number }} — MediNear AI Siliguri{% endblock %}
+
+{% block extra_css %}
+<style>
+  .tracking-stepper {
+    display: flex;
+    justify-content: space-between;
+    position: relative;
+    margin: 2rem 0;
+  }
+  .tracking-stepper::before {
+    content: '';
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    right: 20px;
+    height: 4px;
+    background-color: #E2E8F0;
+    z-index: 1;
+  }
+  .step-node {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    width: 80px;
+  }
+  .step-circle {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background-color: #FFFFFF;
+    border: 3px solid #CBD5E1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 0.5rem;
+    font-size: 1.1rem;
+    color: #64748B;
+    transition: all 0.3s ease;
+  }
+  .step-node.active .step-circle {
+    border-color: var(--primary);
+    background-color: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 0 0 0 5px rgba(8, 127, 140, 0.2);
+  }
+  .step-node.completed .step-circle {
+    border-color: #10B981;
+    background-color: #10B981;
+    color: #FFFFFF;
+  }
+  .step-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .step-node.active .step-label {
+    color: var(--primary);
+    font-weight: 700;
+  }
+  .step-node.completed .step-label {
+    color: #10B981;
+  }
+  #trackingMap {
+    height: 320px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <span class="badge {{ order.badge_class }} px-3 py-1 text-uppercase" style="letter-spacing: 0.5px;">
+        {{ order.status }}
+      </span>
+      <h1 class="h3 fw-bold mt-2 mb-1">Order #{{ order.order_number }}</h1>
+      <p class="text-muted small mb-0">Placed on {{ order.created_at.strftime('%d %b %Y, %I:%M %p') }} &bull; Express Hyperlocal Delivery</p>
+    </div>
+
+    <div class="d-flex gap-2">
+      {% if order.can_cancel %}
+        <button type="button" class="btn btn-outline-danger btn-sm" id="cancelOrderBtn">
+          <i class="bi bi-x-circle"></i> Cancel Order
+        </button>
+      {% endif %}
+      <a href="{{ url_for('medicines') }}" class="btn btn-primary-teal btn-sm">
+        <i class="bi bi-bag-plus"></i> Order More Medicines
+      </a>
+    </div>
+  </div>
+
+  <!-- Real-Time Progress Stepper -->
+  <div class="card border shadow-sm rounded-4 p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span class="fw-bold fs-6 text-dark"><i class="bi bi-truck text-primary me-2"></i> Estimated Delivery:</span>
+      <span class="fw-extrabold text-success fs-5">{{ order.estimated_delivery_time }}</span>
+    </div>
+
+    {% set s = order.status %}
+    {% set is_cancelled = (s in ['CANCELLED', 'REJECTED']) %}
+
+    {% if not is_cancelled %}
+      <div class="tracking-stepper">
+        <div class="step-node {% if s in ['PLACED', 'PENDING_VERIFICATION', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DISPATCHED', 'DELIVERED'] %}completed{% endif %}">
+          <div class="step-circle"><i class="bi bi-receipt"></i></div>
+          <div class="step-label">Placed</div>
+        </div>
+
+        <div class="step-node {% if s in ['ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP', 'DISPATCHED', 'DELIVERED'] %}completed{% elif s == 'PENDING_VERIFICATION' %}active{% endif %}">
+          <div class="step-circle"><i class="bi bi-shield-check"></i></div>
+          <div class="step-label">Verified</div>
+        </div>
+
+        <div class="step-node {% if s in ['PREPARING', 'READY_FOR_PICKUP', 'DISPATCHED', 'DELIVERED'] %}completed{% elif s == 'ACCEPTED' %}active{% endif %}">
+          <div class="step-circle"><i class="bi bi-shop"></i></div>
+          <div class="step-label">Accepted</div>
+        </div>
+
+        <div class="step-node {% if s in ['READY_FOR_PICKUP', 'DISPATCHED', 'DELIVERED'] %}completed{% elif s == 'PREPARING' %}active{% endif %}">
+          <div class="step-circle"><i class="bi bi-box-seam"></i></div>
+          <div class="step-label">Packed</div>
+        </div>
+
+        <div class="step-node {% if s == 'DELIVERED' %}completed{% elif s in ['DISPATCHED', 'READY_FOR_PICKUP'] %}active{% endif %}">
+          <div class="step-circle"><i class="bi bi-bicycle"></i></div>
+          <div class="step-label">Dispatched</div>
+        </div>
+
+        <div class="step-node {% if s == 'DELIVERED' %}completed active{% endif %}">
+          <div class="step-circle"><i class="bi bi-house-check"></i></div>
+          <div class="step-label">Delivered</div>
+        </div>
+      </div>
+    {% else %}
+      <div class="alert alert-danger mb-0 mt-2">
+        <i class="bi bi-x-octagon-fill me-2"></i> This order was <strong>{{ s }}</strong>.
+        {% if order.cancellation_reason %}<div class="small mt-1">Reason: {{ order.cancellation_reason }}</div>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Map & Delivery Info -->
+    <div class="col-lg-7">
+      <!-- Interactive Tracking Map -->
+      <div class="card border shadow-sm rounded-4 p-3 mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <h2 class="h6 fw-bold mb-0"><i class="bi bi-map-fill text-primary"></i> Hyperlocal Route in Siliguri</h2>
+          <span class="badge bg-light text-dark border">OpenStreetMap / Leaflet</span>
+        </div>
+        <div id="trackingMap"></div>
+        <div class="text-muted small mt-2 d-flex justify-content-between">
+          <span><i class="bi bi-geo-alt-fill text-success"></i> Pharmacy Pickup</span>
+          <span><i class="bi bi-bicycle text-primary"></i> Express Rider</span>
+          <span><i class="bi bi-house-door-fill text-danger"></i> Your Delivery Address</span>
+        </div>
+      </div>
+
+      <!-- Fulfilment Group Breakdown -->
+      <div class="card border shadow-sm rounded-4 p-4 mb-4">
+        <h2 class="h6 fw-bold mb-3">Fulfilment Pharmacy Details</h2>
+        {% for fg in order.fulfilment_groups %}
+          <div class="border rounded-3 p-3 mb-2 bg-light">
+            <div class="d-flex justify-content-between align-items-center">
+              <div>
+                <div class="fw-bold text-dark">{{ fg.pharmacy.name }}</div>
+                <div class="text-muted small">{{ fg.pharmacy.address }} &bull; Tel: {{ fg.pharmacy.contact }}</div>
+              </div>
+              <span class="badge bg-secondary-subtle text-secondary">{{ fg.status }}</span>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+
+      <!-- Event Audit Trail -->
+      <div class="card border shadow-sm rounded-4 p-4">
+        <h2 class="h6 fw-bold mb-3">Order Activity Timeline</h2>
+        <div class="timeline ps-2">
+          {% for ev in order.events %}
+            <div class="border-start border-2 border-primary ps-3 pb-3 position-relative">
+              <i class="bi bi-check-circle-fill text-primary position-absolute" style="left: -8px; top: 0; background: #fff;"></i>
+              <div class="fw-semibold text-dark small">{{ ev.message }}</div>
+              <div class="text-muted" style="font-size: 0.72rem;">{{ ev.created_at.strftime('%d %b, %I:%M %p') }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Receipt & Order Summary -->
+    <div class="col-lg-5">
+      <div class="card border shadow-sm rounded-4 p-4 sticky-top" style="top: 80px;">
+        <h2 class="h5 fw-bold mb-3">Receipt &amp; Items Summary</h2>
+
+        <div class="mb-3">
+          <div class="small text-muted">Delivery Address:</div>
+          <div class="fw-bold text-dark small">{{ order.customer_name }} &bull; {{ order.customer_phone }}</div>
+          <div class="small text-secondary">{{ order.delivery_address_text }}</div>
+        </div>
+
+        <div class="border-top pt-3 mb-3">
+          <div class="small fw-bold mb-2">Medicines Ordered:</div>
+          <ul class="list-unstyled mb-0" style="font-size: 0.85rem;">
+            {% for item in order.items %}
+              <li class="d-flex justify-content-between py-1 border-bottom border-light">
+                <div>
+                  <span class="fw-semibold">{{ item.quantity }}x</span> {{ item.product_name }}
+                  <div class="text-muted" style="font-size: 0.72rem;">{{ item.pharmacy.name }}</div>
+                </div>
+                <div class="fw-bold">₹{{ "%.2f"|format(item.total_price) }}</div>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+
+        <div class="border-top pt-2">
+          <div class="d-flex justify-content-between mb-1 small text-secondary">
+            <span>Subtotal:</span>
+            <span>₹{{ "%.2f"|format(order.subtotal) }}</span>
+          </div>
+          <div class="d-flex justify-content-between mb-1 small text-secondary">
+            <span>GST &amp; Taxes:</span>
+            <span>₹{{ "%.2f"|format(order.tax_amount) }}</span>
+          </div>
+          <div class="d-flex justify-content-between mb-2 small text-secondary">
+            <span>Delivery Fee:</span>
+            <span>{% if order.delivery_fee == 0 %}FREE{% else %}₹{{ "%.2f"|format(order.delivery_fee) }}{% endif %}</span>
+          </div>
+          <div class="border-top pt-2 d-flex justify-content-between align-items-baseline mb-3">
+            <span class="fw-bold">Total Paid:</span>
+            <span class="fs-4 fw-extrabold text-primary">₹{{ "%.2f"|format(order.total_amount) }}</span>
+          </div>
+        </div>
+
+        <div class="bg-light p-3 rounded-3 small">
+          <div class="d-flex justify-content-between">
+            <span class="text-muted">Payment Mode:</span>
+            <span class="fw-semibold">{{ order.payment_method }}</span>
+          </div>
+          <div class="d-flex justify-content-between mt-1">
+            <span class="text-muted">Payment Status:</span>
+            <span class="badge {% if order.payment_status == 'SUCCESSFUL' %}bg-success{% else %}bg-warning text-dark{% endif %}">
+              {{ order.payment_status }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Initialize Leaflet OpenStreetMap Tracking View
+  document.addEventListener("DOMContentLoaded", function() {
+    const defaultLat = 26.7360;
+    const defaultLng = 88.4325;
+    const map = L.map('trackingMap').setView([defaultLat, defaultLng], 13);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Pharmacy Pickup Pin
+    const pharmMarker = L.marker([26.7360, 88.4325]).addTo(map)
+      .bindPopup("<b>Apollo Pharmacy (Sevoke Road)</b><br>Order Packing Hub").openPopup();
+
+    // Delivery Address Pin
+    const deliveryMarker = L.marker([26.7145, 88.3780]).addTo(map)
+      .bindPopup("<b>Delivery Destination</b><br>{{ order.delivery_locality }}, Siliguri");
+
+    // Rider Location Pin (Simulated)
+    const riderMarker = L.marker([26.7271, 88.4110], {
+      icon: L.divIcon({
+        className: 'custom-rider-icon',
+        html: '<div style="background-color:#087F8C;color:#fff;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px rgba(8,127,140,0.5);"><i class="bi bi-bicycle"></i></div>',
+        iconSize: [32, 32]
+      })
+    }).addTo(map).bindPopup("<b>Express Rider: Bikram Thapa</b><br>Speed: ~24 km/h");
+
+    const group = new L.featureGroup([pharmMarker, deliveryMarker, riderMarker]);
+    map.fitBounds(group.getBounds().pad(0.15));
+  });
+
+  const cancelBtn = document.getElementById('cancelOrderBtn');
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', async function() {
+      const reason = prompt('Please specify the reason for cancellation:');
+      if (reason) {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        const res = await fetch('/api/order/{{ order.order_number }}/cancel', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({ reason: reason })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert('Order has been cancelled.');
+          window.location.reload();
+        } else {
+          alert(data.message || 'Error cancelling order.');
+        }
+      }
+    });
+  }
+</script>
+{% endblock %}

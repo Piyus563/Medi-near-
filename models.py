@@ -1,9 +1,18 @@
 """
-MediNear AI — Smart Healthcare & Doctor Finder
-SQLAlchemy Database Models and Safe Seed Data
+MediNear AI 3.0 — Smart Healthcare Super App
+SQLAlchemy Database Models and Siliguri Location-Aware Seed Data
+Includes:
+- Quick-commerce medicine catalogue & dedicated pharmacy inventory
+- Cart, checkout, order state machine & fulfilment tracking
+- Prescription upload and verification workflow
+- Doctors, Hospitals, and Diagnostic Lab testing
+- Delivery assignment and in-app notifications
+- Audit logs and payment tracking
 """
 
+import os
 import json
+import math
 from datetime import datetime, timezone
 from sqlalchemy.ext.hybrid import hybrid_property
 from flask_sqlalchemy import SQLAlchemy
@@ -13,10 +22,57 @@ def get_utc_now():
     """Returns current UTC timestamp as timezone-naive datetime for SQLite compatibility."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
+def calculate_haversine_distance(lat1, lon1, lat2, lon2):
+    """
+    Calculates great-circle distance between two geographic coordinates in kilometers.
+    Returns float rounded to 2 decimal places, or None if coordinates are missing.
+    """
+    if lat1 is None or lon1 is None or lat2 is None or lon2 is None:
+        return None
+    try:
+        lat1, lon1, lat2, lon2 = float(lat1), float(lon1), float(lat2), float(lon2)
+    except (ValueError, TypeError):
+        return None
+
+    # Earth radius in kilometers
+    R = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (math.sin(dlat / 2.0) ** 2 +
+         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
+         math.sin(dlon / 2.0) ** 2)
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+    return round(R * c, 2)
+
 db = SQLAlchemy()
 
 # -----------------------------------------------------------------------------
-# User Model (Patients, Doctors, Administrators)
+# Siliguri Geo-Context & Locality Registry
+# -----------------------------------------------------------------------------
+SILIGURI_DEFAULT_COORDS = {
+    "lat": 26.7271,
+    "lng": 88.4312,
+    "city": "Siliguri",
+    "district": "Darjeeling & Jalpaiguri",
+    "state": "West Bengal",
+    "country": "India"
+}
+
+SILIGURI_LOCALITIES = [
+    {"name": "Sevoke Road", "lat": 26.7360, "lng": 88.4325, "desc": "Commercial & Multi-Specialty Medical Hub"},
+    {"name": "Hill Cart Road", "lat": 26.7195, "lng": 88.4240, "desc": "Central Siliguri & District Hospital Corridor"},
+    {"name": "Pradhan Nagar", "lat": 26.7320, "lng": 88.4190, "desc": "Siliguri Junction & Clinics Area"},
+    {"name": "Hakim Para", "lat": 26.7120, "lng": 88.4330, "desc": "Court More, Diagnostics & Hospital Zone"},
+    {"name": "Matigara", "lat": 26.7145, "lng": 88.3780, "desc": "Super-Specialty Hospitals & NH31 Corridor"},
+    {"name": "Salugara", "lat": 26.7650, "lng": 88.4680, "desc": "Northeast Corridor / Sevoke Road Ext."},
+    {"name": "Bhaktinagar", "lat": 26.7410, "lng": 88.4520, "desc": "Checkpost / Eastern Residential & Clinics"},
+    {"name": "Champasari", "lat": 26.7510, "lng": 88.4110, "desc": "Northwest Residential & Foothills Belt"},
+    {"name": "Shiv Mandir", "lat": 26.6980, "lng": 88.3560, "desc": "NBMCH Medical College & University Zone"},
+    {"name": "Bagdogra", "lat": 26.6930, "lng": 88.3180, "desc": "Airport Transit Hub & Suburban Gateway"}
+]
+
+# -----------------------------------------------------------------------------
+# User Model (Patients, Pharmacy Staff, Doctors, Delivery, Administrators)
 # -----------------------------------------------------------------------------
 class User(db.Model):
     __tablename__ = 'users'
@@ -26,13 +82,36 @@ class User(db.Model):
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     phone = db.Column(db.String(20), nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
-    role = db.Column(db.String(20), default='patient', nullable=False)  # 'patient', 'doctor', 'admin'
+    role = db.Column(db.String(30), default='patient', nullable=False)  # 'patient'/'customer', 'pharmacy_staff', 'healthcare_provider', 'delivery_operator', 'admin'
     blood_group = db.Column(db.String(15), default='Not Specified')
-    emergency_contact = db.Column(db.String(50), default='+91 98110 00000')
+    emergency_contact = db.Column(db.String(50), default='+91 98320 00000')
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey('doctors.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
     # Relationships
     appointments = db.relationship('Appointment', backref='user', lazy=True, cascade='all, delete-orphan')
+    addresses = db.relationship('Address', backref='user', lazy=True, cascade='all, delete-orphan')
+    prescriptions = db.relationship('Prescription', foreign_keys='Prescription.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    orders = db.relationship('Order', foreign_keys='Order.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    lab_bookings = db.relationship('LabBooking', backref='user', lazy=True, cascade='all, delete-orphan')
+    notifications = db.relationship('Notification', backref='user', lazy=True, cascade='all, delete-orphan')
+
+    @property
+    def is_admin(self):
+        return self.role == 'admin'
+
+    @property
+    def is_pharmacy(self):
+        return self.role in ['pharmacy_staff', 'admin']
+
+    @property
+    def is_delivery(self):
+        return self.role in ['delivery_operator', 'admin']
+
+    @property
+    def is_doctor(self):
+        return self.role in ['healthcare_provider', 'admin']
 
     def set_password(self, password: str):
         """Hashes password using secure Werkzeug pbkdf2 algorithm."""
@@ -51,7 +130,47 @@ class User(db.Model):
             "role": self.role,
             "blood_group": self.blood_group,
             "emergency_contact": self.emergency_contact,
+            "pharmacy_id": self.pharmacy_id,
+            "doctor_id": self.doctor_id,
             "created_at": self.created_at.isoformat() if self.created_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# User Delivery Address Model
+# -----------------------------------------------------------------------------
+class Address(db.Model):
+    __tablename__ = 'addresses'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    label = db.Column(db.String(50), default="Home") # Home, Office, Other
+    recipient_name = db.Column(db.String(120), nullable=False)
+    recipient_phone = db.Column(db.String(20), nullable=False)
+    street_address = db.Column(db.String(250), nullable=False)
+    locality = db.Column(db.String(100), default="Sevoke Road", nullable=False, index=True)
+    city = db.Column(db.String(80), default="Siliguri", nullable=False, index=True)
+    pincode = db.Column(db.String(10), default="734001")
+    landmark = db.Column(db.String(150), nullable=True)
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+    is_default = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "label": self.label,
+            "recipient_name": self.recipient_name,
+            "recipient_phone": self.recipient_phone,
+            "street_address": self.street_address,
+            "locality": self.locality,
+            "city": self.city,
+            "pincode": self.pincode,
+            "landmark": self.landmark,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "is_default": self.is_default
         }
 
 # -----------------------------------------------------------------------------
@@ -68,7 +187,8 @@ class Doctor(db.Model):
     verification_status = db.Column(db.Boolean, default=True)
     clinic_name = db.Column(db.String(150), nullable=False)
     clinic_address = db.Column(db.String(250), nullable=False)
-    city = db.Column(db.String(80), nullable=False, index=True)
+    locality = db.Column(db.String(100), default="Sevoke Road", nullable=False, index=True)
+    city = db.Column(db.String(80), default="Siliguri", nullable=False, index=True)
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     distance_km = db.Column(db.Float, default=1.0)
@@ -77,11 +197,12 @@ class Doctor(db.Model):
     reviews_count = db.Column(db.Integer, default=0)
     available_today = db.Column(db.Boolean, default=True)
     availability_info = db.Column(db.String(120), default="Available Today: Inquire with clinic")
-    _languages = db.Column('languages', db.String(150), default="English, Hindi")
+    _languages = db.Column('languages', db.String(150), default="English, Bengali, Hindi")
     about = db.Column(db.Text, nullable=True)
     phone = db.Column(db.String(30), nullable=True)
     email = db.Column(db.String(120), nullable=True)
     avatar = db.Column(db.String(200), default="/static/images/doctor-placeholder.svg")
+    is_sample_data = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
     # Relationships
@@ -89,9 +210,9 @@ class Doctor(db.Model):
 
     @hybrid_property
     def languages(self):
-        """Returns languages as a list of strings so {{ doctor.languages|join(', ') }} renders cleanly."""
+        """Returns languages as a clean list for templates."""
         if not self._languages:
-            return ["English", "Hindi"]
+            return ["English", "Bengali", "Hindi"]
         if isinstance(self._languages, list):
             return self._languages
         return [l.strip() for l in str(self._languages).split(",") if l.strip()]
@@ -101,7 +222,7 @@ class Doctor(db.Model):
         if isinstance(val, (list, tuple)):
             self._languages = ", ".join(val)
         else:
-            self._languages = str(val) if val is not None else "English, Hindi"
+            self._languages = str(val) if val is not None else "English, Bengali, Hindi"
 
     @languages.expression
     def languages(cls):
@@ -111,7 +232,35 @@ class Doctor(db.Model):
     def languages_list(self):
         return self.languages
 
-    def to_dict(self):
+    @hybrid_property
+    def address(self):
+        return self.clinic_address
+
+    @address.setter
+    def address(self, val):
+        self.clinic_address = str(val) if val is not None else ""
+
+    @hybrid_property
+    def contact(self):
+        return self.phone
+
+    @contact.setter
+    def contact(self, val):
+        self.phone = str(val) if val is not None else ""
+
+    @hybrid_property
+    def demo_data_flag(self):
+        return self.is_sample_data
+
+    @demo_data_flag.setter
+    def demo_data_flag(self, val):
+        self.is_sample_data = bool(val)
+
+
+    def to_dict(self, user_lat=None, user_lng=None):
+        calc_dist = calculate_haversine_distance(user_lat, user_lng, self.latitude, self.longitude)
+        dist = calc_dist if calc_dist is not None else self.distance_km
+
         return {
             "id": self.id,
             "name": self.name,
@@ -121,10 +270,12 @@ class Doctor(db.Model):
             "verification_status": self.verification_status,
             "clinic_name": self.clinic_name,
             "clinic_address": self.clinic_address,
+            "address": self.clinic_address,
+            "locality": self.locality,
             "city": self.city,
             "latitude": self.latitude,
             "longitude": self.longitude,
-            "distance_km": self.distance_km,
+            "distance_km": dist,
             "consultation_fee": self.consultation_fee,
             "rating": self.rating,
             "reviews_count": self.reviews_count,
@@ -133,8 +284,11 @@ class Doctor(db.Model):
             "languages": self.languages,
             "about": self.about,
             "phone": self.phone,
+            "contact": self.phone,
             "email": self.email,
-            "avatar": self.avatar
+            "avatar": self.avatar,
+            "is_sample_data": self.is_sample_data,
+            "demo_data_flag": self.is_sample_data
         }
 
 # -----------------------------------------------------------------------------
@@ -147,7 +301,8 @@ class Hospital(db.Model):
     name = db.Column(db.String(150), nullable=False)
     category = db.Column(db.String(100), nullable=False)
     address = db.Column(db.String(250), nullable=False)
-    city = db.Column(db.String(80), nullable=False, index=True)
+    locality = db.Column(db.String(100), default="Sevoke Road", nullable=False, index=True)
+    city = db.Column(db.String(80), default="Siliguri", nullable=False, index=True)
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     distance_km = db.Column(db.Float, default=2.0)
@@ -155,9 +310,10 @@ class Hospital(db.Model):
     icu_beds_available = db.Column(db.Integer, default=5)
     emergency_contact = db.Column(db.String(30), nullable=False)
     general_contact = db.Column(db.String(30), nullable=True)
-    services_str = db.Column('services_str', db.Text, default="24x7 Emergency, ICU")
+    services_str = db.Column('services_str', db.Text, default="24x7 Emergency, ICU, Trauma Care")
     rating = db.Column(db.Float, default=4.5)
     verification_status = db.Column(db.Boolean, default=True)
+    is_sample_data = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
     @hybrid_property
@@ -179,23 +335,38 @@ class Hospital(db.Model):
     def services(cls):
         return cls.services_str
 
-    def to_dict(self):
+    @hybrid_property
+    def contact(self):
+        return self.emergency_contact
+
+    @hybrid_property
+    def demo_data_flag(self):
+        return self.is_sample_data
+
+    def to_dict(self, user_lat=None, user_lng=None):
+        calc_dist = calculate_haversine_distance(user_lat, user_lng, self.latitude, self.longitude)
+        dist = calc_dist if calc_dist is not None else self.distance_km
+
         return {
             "id": self.id,
             "name": self.name,
             "category": self.category,
             "address": self.address,
+            "locality": self.locality,
             "city": self.city,
             "latitude": self.latitude,
             "longitude": self.longitude,
-            "distance_km": self.distance_km,
+            "distance_km": dist,
             "emergency_24x7": self.emergency_24x7,
             "icu_beds_available": self.icu_beds_available,
             "emergency_contact": self.emergency_contact,
+            "contact": self.emergency_contact,
             "general_contact": self.general_contact,
             "services": self.services,
             "rating": self.rating,
-            "verification_status": self.verification_status
+            "verification_status": self.verification_status,
+            "is_sample_data": self.is_sample_data,
+            "demo_data_flag": self.is_sample_data
         }
 
 # -----------------------------------------------------------------------------
@@ -207,19 +378,43 @@ class Pharmacy(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(150), nullable=False)
     address = db.Column(db.String(250), nullable=False)
-    city = db.Column(db.String(80), nullable=False, index=True)
+    locality = db.Column(db.String(100), default="Sevoke Road", nullable=False, index=True)
+    city = db.Column(db.String(80), default="Siliguri", nullable=False, index=True)
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     distance_km = db.Column(db.Float, default=1.0)
     is_24x7 = db.Column(db.Boolean, default=True)
     home_delivery = db.Column(db.Boolean, default=True)
     contact = db.Column(db.String(30), nullable=False)
+    license_number = db.Column(db.String(80), default="WB-SLG-PH-2026-001")
+    opening_time = db.Column(db.String(20), default="08:00 AM")
+    closing_time = db.Column(db.String(20), default="11:00 PM")
+    is_active = db.Column(db.Boolean, default=True)
+    rating = db.Column(db.Float, default=4.6)
+    reviews_count = db.Column(db.Integer, default=50)
     stock_sample_json = db.Column(db.Text, nullable=True)
+    last_updated_stock = db.Column(db.DateTime, default=get_utc_now)
     verification_status = db.Column(db.Boolean, default=True)
+    is_sample_data = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    # Relationships
+    inventories = db.relationship('MedicineInventory', backref='pharmacy', lazy=True, cascade='all, delete-orphan')
+    pharmacy_inventories = db.relationship('PharmacyInventory', backref='pharmacy', lazy=True, cascade='all, delete-orphan')
+    staff = db.relationship('User', backref='pharmacy', foreign_keys='User.pharmacy_id')
+
+    @hybrid_property
+    def inventory_updated_at(self):
+        return self.last_updated_stock
+
+    @hybrid_property
+    def demo_data_flag(self):
+        return self.is_sample_data
 
     @property
     def stock_sample(self):
+        if self.inventories:
+            return {inv.medicine_name: inv.stock_status for inv in self.inventories}
         if self.stock_sample_json:
             try:
                 return json.loads(self.stock_sample_json)
@@ -227,24 +422,699 @@ class Pharmacy(db.Model):
                 return {}
         return {}
 
-    def to_dict(self):
+    @property
+    def last_updated_display(self):
+        if self.last_updated_stock:
+            return self.last_updated_stock.strftime("%b %d, %I:%M %p")
+        return "Contact pharmacy to confirm availability"
+
+    def to_dict(self, user_lat=None, user_lng=None):
+        calc_dist = calculate_haversine_distance(user_lat, user_lng, self.latitude, self.longitude)
+        dist = calc_dist if calc_dist is not None else self.distance_km
+
         return {
             "id": self.id,
             "name": self.name,
             "address": self.address,
+            "locality": self.locality,
             "city": self.city,
             "latitude": self.latitude,
             "longitude": self.longitude,
-            "distance_km": self.distance_km,
+            "distance_km": dist,
             "is_24x7": self.is_24x7,
             "home_delivery": self.home_delivery,
             "contact": self.contact,
+            "license_number": self.license_number,
+            "opening_time": self.opening_time,
+            "closing_time": self.closing_time,
+            "is_active": self.is_active,
+            "rating": self.rating,
             "stock_sample": self.stock_sample,
-            "verification_status": self.verification_status
+            "last_updated_stock": self.last_updated_display,
+            "inventory_updated_at": self.last_updated_display,
+            "verification_status": self.verification_status,
+            "is_sample_data": self.is_sample_data,
+            "demo_data_flag": self.is_sample_data
         }
 
 # -----------------------------------------------------------------------------
-# Appointment Model (With Slot Uniqueness Constraint & State Tracking)
+# Medicine Inventory Model (Legacy Compatibility)
+# -----------------------------------------------------------------------------
+class MedicineInventory(db.Model):
+    __tablename__ = 'medicine_inventories'
+
+    id = db.Column(db.Integer, primary_key=True)
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=False, index=True)
+    medicine_name = db.Column(db.String(150), nullable=False, index=True)
+    stock_status = db.Column(db.String(60), default='In Stock', nullable=False)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "pharmacy_id": self.pharmacy_id,
+            "medicine_name": self.medicine_name,
+            "stock_status": self.stock_status,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Medicine / Healthcare Product Model (Quick-Commerce Super App Catalogue)
+# -----------------------------------------------------------------------------
+class Product(db.Model):
+    __tablename__ = 'products'
+
+    id = db.Column(db.Integer, primary_key=True)
+    sku = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(150), nullable=False, index=True)
+    generic_name = db.Column(db.String(150), nullable=False, index=True)
+    brand = db.Column(db.String(100), nullable=False, index=True)
+    manufacturer = db.Column(db.String(150), nullable=True)
+    category = db.Column(db.String(80), nullable=False, index=True)
+    dosage_form = db.Column(db.String(50), default="Tablet")
+    pack_size = db.Column(db.String(80), default="Strip of 10 tablets")
+    description = db.Column(db.Text, nullable=True)
+    usage_instructions = db.Column(db.Text, nullable=True)
+    side_effects = db.Column(db.Text, nullable=True)
+    base_mrp = db.Column(db.Float, nullable=False)
+    selling_price = db.Column(db.Float, nullable=False)
+    discount_percent = db.Column(db.Integer, default=10)
+    image_url = db.Column(db.String(250), default="/static/images/medicine-placeholder.svg")
+    is_prescription_required = db.Column(db.Boolean, default=False, index=True)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    inventories = db.relationship('PharmacyInventory', backref='product', lazy=True, cascade='all, delete-orphan')
+
+    @property
+    def total_stock_available(self):
+        """Sum of available stock across all active participating pharmacies."""
+        return sum(inv.available_stock for inv in self.inventories if inv.pharmacy and inv.pharmacy.is_active)
+
+    @property
+    def is_in_stock(self):
+        return self.total_stock_available > 0
+
+    def to_dict(self, user_lat=None, user_lng=None):
+        return {
+            "id": self.id,
+            "sku": self.sku,
+            "name": self.name,
+            "generic_name": self.generic_name,
+            "brand": self.brand,
+            "manufacturer": self.manufacturer,
+            "category": self.category,
+            "dosage_form": self.dosage_form,
+            "pack_size": self.pack_size,
+            "description": self.description,
+            "usage_instructions": self.usage_instructions,
+            "side_effects": self.side_effects,
+            "base_mrp": self.base_mrp,
+            "selling_price": self.selling_price,
+            "discount_percent": self.discount_percent,
+            "image_url": self.image_url,
+            "is_prescription_required": self.is_prescription_required,
+            "is_in_stock": self.is_in_stock,
+            "total_stock": self.total_stock_available
+        }
+
+# -----------------------------------------------------------------------------
+# Dedicated Pharmacy Inventory Model (Multi-Pharmacy Stock & Price Association)
+# -----------------------------------------------------------------------------
+class PharmacyInventory(db.Model):
+    __tablename__ = 'pharmacy_inventories'
+
+    id = db.Column(db.Integer, primary_key=True)
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=False, index=True)
+    stock_quantity = db.Column(db.Integer, default=0, nullable=False)
+    reserved_quantity = db.Column(db.Integer, default=0, nullable=False)
+    unit_price = db.Column(db.Float, nullable=False)
+    is_available = db.Column(db.Boolean, default=True)
+    reorder_threshold = db.Column(db.Integer, default=10)
+    last_restocked_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    __table_args__ = (
+        db.UniqueConstraint('pharmacy_id', 'product_id', name='uq_pharmacy_product'),
+    )
+
+    @property
+    def available_stock(self):
+        return max(0, (self.stock_quantity or 0) - (self.reserved_quantity or 0))
+
+    @property
+    def is_low_stock(self):
+        return self.available_stock <= self.reorder_threshold
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "pharmacy_id": self.pharmacy_id,
+            "pharmacy_name": self.pharmacy.name if self.pharmacy else None,
+            "pharmacy_locality": self.pharmacy.locality if self.pharmacy else None,
+            "product_id": self.product_id,
+            "product_name": self.product.name if self.product else None,
+            "stock_quantity": self.stock_quantity,
+            "reserved_quantity": self.reserved_quantity,
+            "available_stock": self.available_stock,
+            "unit_price": self.unit_price,
+            "is_available": self.is_available,
+            "is_low_stock": self.is_low_stock,
+            "last_restocked_at": self.last_restocked_at.isoformat() if self.last_restocked_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Cart & CartItem Models (Persistent & Multi-Pharmacy Fulfilment Aware)
+# -----------------------------------------------------------------------------
+class Cart(db.Model):
+    __tablename__ = 'carts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
+    session_id = db.Column(db.String(80), nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    items = db.relationship('CartItem', backref='cart', lazy=True, cascade='all, delete-orphan')
+
+    @property
+    def total_items(self):
+        return sum(item.quantity for item in self.items)
+
+    @property
+    def subtotal(self):
+        return round(sum(item.quantity * item.unit_price for item in self.items), 2)
+
+    @property
+    def requires_prescription(self):
+        return any(item.product.is_prescription_required for item in self.items if item.product)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "total_items": self.total_items,
+            "subtotal": self.subtotal,
+            "requires_prescription": self.requires_prescription,
+            "items": [item.to_dict() for item in self.items]
+        }
+
+class CartItem(db.Model):
+    __tablename__ = 'cart_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    cart_id = db.Column(db.Integer, db.ForeignKey('carts.id'), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=False, index=True)
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=False, index=True)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    unit_price = db.Column(db.Float, nullable=False)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    product = db.relationship('Product')
+    pharmacy = db.relationship('Pharmacy')
+
+    @property
+    def total_price(self):
+        return round(self.quantity * self.unit_price, 2)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "product_id": self.product_id,
+            "product_name": self.product.name if self.product else "Medicine",
+            "generic_name": self.product.generic_name if self.product else "",
+            "brand": self.product.brand if self.product else "",
+            "pack_size": self.product.pack_size if self.product else "",
+            "image_url": self.product.image_url if self.product else "",
+            "is_prescription_required": self.product.is_prescription_required if self.product else False,
+            "pharmacy_id": self.pharmacy_id,
+            "pharmacy_name": self.pharmacy.name if self.pharmacy else "Pharmacy",
+            "pharmacy_locality": self.pharmacy.locality if self.pharmacy else "",
+            "quantity": self.quantity,
+            "unit_price": self.unit_price,
+            "total_price": self.total_price
+        }
+
+# -----------------------------------------------------------------------------
+# Prescription Model (Secure Storage Outside Static & Pharmacist Review Queue)
+# -----------------------------------------------------------------------------
+class Prescription(db.Model):
+    __tablename__ = 'prescriptions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    prescription_code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    patient_name = db.Column(db.String(120), nullable=False)
+    doctor_name = db.Column(db.String(120), nullable=True)
+    file_path = db.Column(db.String(250), nullable=False)  # Private uploads/prescriptions
+    original_filename = db.Column(db.String(200), nullable=False)
+    file_type = db.Column(db.String(50), nullable=False)
+    file_size = db.Column(db.Integer, default=0)
+    status = db.Column(db.String(30), default='PENDING_VERIFICATION', index=True) # PENDING_VERIFICATION, APPROVED, REJECTED, INFO_REQUIRED
+    extracted_text = db.Column(db.Text, nullable=True)
+    reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    reviewer_notes = db.Column(db.Text, nullable=True)
+    uploaded_at = db.Column(db.DateTime, default=get_utc_now)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+
+    reviewer = db.relationship('User', foreign_keys=[reviewer_id])
+
+    @property
+    def badge_class(self):
+        s = (self.status or '').upper()
+        if s == 'APPROVED':
+            return 'bg-success text-white'
+        elif s == 'REJECTED':
+            return 'bg-danger text-white'
+        elif s == 'INFO_REQUIRED':
+            return 'bg-warning text-dark'
+        return 'bg-secondary text-white'
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "prescription_code": self.prescription_code,
+            "user_id": self.user_id,
+            "patient_name": self.patient_name,
+            "doctor_name": self.doctor_name,
+            "original_filename": self.original_filename,
+            "file_type": self.file_type,
+            "file_size": self.file_size,
+            "status": self.status,
+            "badge_class": self.badge_class,
+            "extracted_text": self.extracted_text,
+            "reviewer_notes": self.reviewer_notes,
+            "uploaded_at": self.uploaded_at.strftime("%b %d, %Y %I:%M %p") if self.uploaded_at else None,
+            "reviewed_at": self.reviewed_at.strftime("%b %d, %Y %I:%M %p") if self.reviewed_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Order Model (Order State Machine: PLACED, ACCEPTED, PREPARING, etc.)
+# -----------------------------------------------------------------------------
+class Order(db.Model):
+    __tablename__ = 'orders'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_number = db.Column(db.String(40), unique=True, nullable=False, index=True) # MN-ORD-2026-XXXX
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    delivery_address_id = db.Column(db.Integer, db.ForeignKey('addresses.id'), nullable=True)
+    customer_name = db.Column(db.String(120), nullable=False)
+    customer_phone = db.Column(db.String(20), nullable=False)
+    customer_email = db.Column(db.String(120), nullable=True)
+    delivery_address_text = db.Column(db.Text, nullable=False)
+    delivery_locality = db.Column(db.String(100), default="Sevoke Road")
+    delivery_city = db.Column(db.String(80), default="Siliguri")
+    delivery_pincode = db.Column(db.String(10), default="734001")
+    delivery_lat = db.Column(db.Float, nullable=True)
+    delivery_lng = db.Column(db.Float, nullable=True)
+    prescription_id = db.Column(db.Integer, db.ForeignKey('prescriptions.id'), nullable=True)
+    requires_prescription = db.Column(db.Boolean, default=False)
+    prescription_verified = db.Column(db.Boolean, default=False)
+    status = db.Column(db.String(40), default='PLACED', index=True)
+    # Valid states:
+    # 'PLACED', 'PENDING_VERIFICATION', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP',
+    # 'DISPATCHED', 'DELIVERED', 'CANCELLED', 'REJECTED', 'REFUND_PENDING', 'REFUNDED'
+    subtotal = db.Column(db.Float, nullable=False)
+    delivery_fee = db.Column(db.Float, default=0.0)
+    tax_amount = db.Column(db.Float, default=0.0)
+    total_amount = db.Column(db.Float, nullable=False)
+    payment_status = db.Column(db.String(30), default='PENDING', index=True) # PENDING, SUCCESSFUL, FAILED, REFUNDED
+    payment_method = db.Column(db.String(40), default='SIMULATED_UPI')
+    cancellation_reason = db.Column(db.Text, nullable=True)
+    estimated_delivery_time = db.Column(db.String(60), default='Within 45-60 minutes')
+    created_at = db.Column(db.DateTime, default=get_utc_now, index=True)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    # Relationships
+    items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
+    fulfilment_groups = db.relationship('FulfilmentGroup', backref='order', lazy=True, cascade='all, delete-orphan')
+    events = db.relationship('OrderEvent', backref='order', lazy=True, cascade='all, delete-orphan', order_by='OrderEvent.created_at.asc()')
+    delivery_assignment = db.relationship('DeliveryAssignment', backref='order', uselist=False, cascade='all, delete-orphan')
+    payment = db.relationship('Payment', backref='order', uselist=False, cascade='all, delete-orphan')
+    prescription = db.relationship('Prescription', foreign_keys=[prescription_id])
+
+    @property
+    def can_cancel(self):
+        return self.status in ['PLACED', 'PENDING_VERIFICATION', 'ACCEPTED']
+
+    @property
+    def badge_class(self):
+        s = (self.status or '').upper()
+        if s == 'DELIVERED':
+            return 'bg-success text-white'
+        elif s in ['DISPATCHED', 'READY_FOR_PICKUP']:
+            return 'bg-info text-dark'
+        elif s in ['ACCEPTED', 'PREPARING']:
+            return 'bg-primary text-white'
+        elif s in ['PLACED', 'PENDING_VERIFICATION']:
+            return 'bg-warning text-dark'
+        elif s in ['CANCELLED', 'REJECTED']:
+            return 'bg-danger text-white'
+        return 'bg-secondary text-white'
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_number": self.order_number,
+            "customer_name": self.customer_name,
+            "customer_phone": self.customer_phone,
+            "delivery_address_text": self.delivery_address_text,
+            "delivery_locality": self.delivery_locality,
+            "status": self.status,
+            "badge_class": self.badge_class,
+            "subtotal": self.subtotal,
+            "delivery_fee": self.delivery_fee,
+            "tax_amount": self.tax_amount,
+            "total_amount": self.total_amount,
+            "payment_status": self.payment_status,
+            "payment_method": self.payment_method,
+            "requires_prescription": self.requires_prescription,
+            "prescription_verified": self.prescription_verified,
+            "estimated_delivery_time": self.estimated_delivery_time,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None,
+            "items_count": len(self.items),
+            "can_cancel": self.can_cancel
+        }
+
+# -----------------------------------------------------------------------------
+# Order Items Model
+# -----------------------------------------------------------------------------
+class OrderItem(db.Model):
+    __tablename__ = 'order_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    fulfilment_group_id = db.Column(db.Integer, db.ForeignKey('fulfilment_groups.id'), nullable=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=False)
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=False)
+    product_name = db.Column(db.String(150), nullable=False)
+    generic_name = db.Column(db.String(150), nullable=True)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    unit_price = db.Column(db.Float, nullable=False)
+    total_price = db.Column(db.Float, nullable=False)
+    is_prescription_required = db.Column(db.Boolean, default=False)
+
+    product = db.relationship('Product')
+    pharmacy = db.relationship('Pharmacy')
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "product_id": self.product_id,
+            "product_name": self.product_name,
+            "generic_name": self.generic_name,
+            "pharmacy_id": self.pharmacy_id,
+            "pharmacy_name": self.pharmacy.name if self.pharmacy else None,
+            "quantity": self.quantity,
+            "unit_price": self.unit_price,
+            "total_price": self.total_price,
+            "is_prescription_required": self.is_prescription_required
+        }
+
+# -----------------------------------------------------------------------------
+# Fulfilment Group Model (Multi-Pharmacy Order Segregation)
+# -----------------------------------------------------------------------------
+class FulfilmentGroup(db.Model):
+    __tablename__ = 'fulfilment_groups'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    pharmacy_id = db.Column(db.Integer, db.ForeignKey('pharmacies.id'), nullable=False, index=True)
+    status = db.Column(db.String(30), default='PENDING') # PENDING, ACCEPTED, PREPARING, READY_FOR_PICKUP, DISPATCHED, DELIVERED, REJECTED
+    pharmacy_notes = db.Column(db.Text, nullable=True)
+    accepted_at = db.Column(db.DateTime, nullable=True)
+    ready_at = db.Column(db.DateTime, nullable=True)
+    dispatched_at = db.Column(db.DateTime, nullable=True)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+
+    pharmacy = db.relationship('Pharmacy')
+    items = db.relationship('OrderItem', backref='fulfilment_group', lazy=True)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "pharmacy_id": self.pharmacy_id,
+            "pharmacy_name": self.pharmacy.name if self.pharmacy else None,
+            "pharmacy_locality": self.pharmacy.locality if self.pharmacy else None,
+            "status": self.status,
+            "pharmacy_notes": self.pharmacy_notes,
+            "items": [item.to_dict() for item in self.items]
+        }
+
+# -----------------------------------------------------------------------------
+# Delivery Assignment Model (Rider Operations & Hyperlocal Tracking)
+# -----------------------------------------------------------------------------
+class DeliveryAssignment(db.Model):
+    __tablename__ = 'delivery_assignments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, unique=True, index=True)
+    operator_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    rider_name = db.Column(db.String(120), default='Siliguri Express Rider')
+    rider_phone = db.Column(db.String(20), default='+91 98320 54321')
+    status = db.Column(db.String(40), default='ASSIGNED') # ASSIGNED, ARRIVED_AT_PHARMACY, PICKED_UP, OUT_FOR_DELIVERY, DELIVERED, FAILED
+    pickup_address = db.Column(db.Text, nullable=False)
+    delivery_address = db.Column(db.Text, nullable=False)
+    delivery_instructions = db.Column(db.Text, nullable=True)
+    proof_of_delivery = db.Column(db.String(150), nullable=True)
+    current_lat = db.Column(db.Float, default=26.7360)
+    current_lng = db.Column(db.Float, default=88.4325)
+    assigned_at = db.Column(db.DateTime, default=get_utc_now)
+    picked_up_at = db.Column(db.DateTime, nullable=True)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+
+    operator = db.relationship('User', foreign_keys=[operator_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "rider_name": self.rider_name,
+            "rider_phone": self.rider_phone,
+            "status": self.status,
+            "pickup_address": self.pickup_address,
+            "delivery_address": self.delivery_address,
+            "delivery_instructions": self.delivery_instructions,
+            "proof_of_delivery": self.proof_of_delivery,
+            "current_lat": self.current_lat,
+            "current_lng": self.current_lng,
+            "assigned_at": self.assigned_at.strftime("%I:%M %p") if self.assigned_at else None,
+            "delivered_at": self.delivered_at.strftime("%I:%M %p") if self.delivered_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Order Event History Model (Audit Trail for Order Lifecycle)
+# -----------------------------------------------------------------------------
+class OrderEvent(db.Model):
+    __tablename__ = 'order_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    from_status = db.Column(db.String(40), nullable=True)
+    to_status = db.Column(db.String(40), nullable=False)
+    triggered_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    event_type = db.Column(db.String(60), nullable=False) # STATUS_CHANGE, PRESCRIPTION_VERIFIED, PHARMACY_ACCEPTED, DISPATCHED, DELIVERED
+    message = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    triggered_by = db.relationship('User', foreign_keys=[triggered_by_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "from_status": self.from_status,
+            "to_status": self.to_status,
+            "event_type": self.event_type,
+            "message": self.message,
+            "created_at": self.created_at.strftime("%b %d, %I:%M %p") if self.created_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Payment & Payment Event Models (Idempotent Transaction Handling)
+# -----------------------------------------------------------------------------
+class Payment(db.Model):
+    __tablename__ = 'payments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, unique=True, index=True)
+    transaction_ref = db.Column(db.String(60), unique=True, nullable=False, index=True)
+    gateway = db.Column(db.String(40), default='SIMULATED_GATEWAY')
+    amount = db.Column(db.Float, nullable=False)
+    currency = db.Column(db.String(10), default='INR')
+    status = db.Column(db.String(30), default='PENDING', index=True) # PENDING, SUCCESSFUL, FAILED, REFUND_PENDING, REFUNDED
+    idempotency_key = db.Column(db.String(80), unique=True, nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    events = db.relationship('PaymentEvent', backref='payment', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "order_id": self.order_id,
+            "transaction_ref": self.transaction_ref,
+            "gateway": self.gateway,
+            "amount": self.amount,
+            "currency": self.currency,
+            "status": self.status,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None
+        }
+
+class PaymentEvent(db.Model):
+    __tablename__ = 'payment_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey('payments.id'), nullable=False, index=True)
+    event_type = db.Column(db.String(60), nullable=False)
+    payload_json = db.Column(db.Text, nullable=True)
+    signature = db.Column(db.String(120), nullable=True)
+    is_processed = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+# -----------------------------------------------------------------------------
+# Diagnostic Laboratory & Diagnostic Test Models (Siliguri Region)
+# -----------------------------------------------------------------------------
+class Laboratory(db.Model):
+    __tablename__ = 'laboratories'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(150), nullable=False)
+    address = db.Column(db.String(250), nullable=False)
+    locality = db.Column(db.String(100), default="Sevoke Road", nullable=False, index=True)
+    city = db.Column(db.String(80), default="Siliguri", nullable=False, index=True)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    distance_km = db.Column(db.Float, default=1.5)
+    contact = db.Column(db.String(30), nullable=False)
+    accreditation = db.Column(db.String(100), default="NABL & ICMR Approved")
+    rating = db.Column(db.Float, default=4.7)
+    home_collection_enabled = db.Column(db.Boolean, default=True)
+    opening_hours = db.Column(db.String(100), default="07:00 AM - 08:00 PM")
+    is_sample_data = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    tests = db.relationship('LabTest', backref='laboratory', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self, user_lat=None, user_lng=None):
+        calc_dist = calculate_haversine_distance(user_lat, user_lng, self.latitude, self.longitude)
+        dist = calc_dist if calc_dist is not None else self.distance_km
+
+        return {
+            "id": self.id,
+            "name": self.name,
+            "address": self.address,
+            "locality": self.locality,
+            "city": self.city,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "distance_km": dist,
+            "contact": self.contact,
+            "accreditation": self.accreditation,
+            "rating": self.rating,
+            "home_collection_enabled": self.home_collection_enabled,
+            "opening_hours": self.opening_hours,
+            "tests_count": len(self.tests),
+            "is_sample_data": self.is_sample_data
+        }
+
+class LabTest(db.Model):
+    __tablename__ = 'lab_tests'
+
+    id = db.Column(db.Integer, primary_key=True)
+    lab_id = db.Column(db.Integer, db.ForeignKey('laboratories.id'), nullable=False, index=True)
+    test_code = db.Column(db.String(40), index=True)
+    test_name = db.Column(db.String(150), nullable=False, index=True)
+    category = db.Column(db.String(80), nullable=False, index=True)
+    # Categories: "Routine Blood Tests", "Diabetic Profiles", "Thyroid Care", "Lipid & Cardiac", "Liver & Kidney", "Full Body Checkup", "Radiology & Imaging"
+    description = db.Column(db.Text, nullable=True)
+    fasting_required = db.Column(db.Boolean, default=False)
+    preparation_notes = db.Column(db.Text, nullable=True)
+    mrp = db.Column(db.Float, nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    turnaround_hours = db.Column(db.Integer, default=24)
+    home_collection = db.Column(db.Boolean, default=True)
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "lab_id": self.lab_id,
+            "lab_name": self.laboratory.name if self.laboratory else None,
+            "lab_locality": self.laboratory.locality if self.laboratory else None,
+            "test_code": self.test_code,
+            "test_name": self.test_name,
+            "category": self.category,
+            "description": self.description,
+            "fasting_required": self.fasting_required,
+            "preparation_notes": self.preparation_notes,
+            "mrp": self.mrp,
+            "price": self.price,
+            "discount_percent": round((1 - self.price / self.mrp) * 100) if self.mrp > self.price else 0,
+            "turnaround_hours": self.turnaround_hours,
+            "home_collection": self.home_collection
+        }
+
+class LabBooking(db.Model):
+    __tablename__ = 'lab_bookings'
+
+    id = db.Column(db.Integer, primary_key=True)
+    booking_ref = db.Column(db.String(30), unique=True, nullable=False, index=True) # MN-LAB-XXXX
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
+    lab_id = db.Column(db.Integer, db.ForeignKey('laboratories.id'), nullable=False)
+    test_id = db.Column(db.Integer, db.ForeignKey('lab_tests.id'), nullable=False)
+    patient_name = db.Column(db.String(120), nullable=False)
+    patient_phone = db.Column(db.String(20), nullable=False)
+    patient_age = db.Column(db.Integer, default=30)
+    patient_gender = db.Column(db.String(20), default='Not Specified')
+    collection_type = db.Column(db.String(40), default='Home Collection') # Home Collection, Lab Walk-in
+    collection_address = db.Column(db.Text, nullable=True)
+    collection_locality = db.Column(db.String(100), default='Sevoke Road')
+    booking_date = db.Column(db.String(20), nullable=False) # YYYY-MM-DD
+    time_slot = db.Column(db.String(20), nullable=False)   # 08:00 AM
+    fee = db.Column(db.Float, nullable=False)
+    status = db.Column(db.String(30), default='Confirmed') # Confirmed, Sample Collected, Processing, Report Ready, Cancelled
+    report_file_path = db.Column(db.String(250), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    laboratory = db.relationship('Laboratory')
+    test = db.relationship('LabTest')
+
+    @property
+    def badge_class(self):
+        s = (self.status or '').lower()
+        if 'report' in s or 'ready' in s:
+            return 'bg-success text-white'
+        elif 'collect' in s or 'process' in s:
+            return 'bg-info text-dark'
+        elif 'confirm' in s:
+            return 'bg-primary text-white'
+        elif 'cancel' in s:
+            return 'bg-danger text-white'
+        return 'bg-secondary text-white'
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "booking_ref": self.booking_ref,
+            "lab_name": self.laboratory.name if self.laboratory else "Diagnostic Lab",
+            "test_name": self.test.test_name if self.test else "Diagnostic Test",
+            "patient_name": self.patient_name,
+            "patient_phone": self.patient_phone,
+            "collection_type": self.collection_type,
+            "collection_locality": self.collection_locality,
+            "booking_date": self.booking_date,
+            "time_slot": self.time_slot,
+            "fee": self.fee,
+            "status": self.status,
+            "badge_class": self.badge_class,
+            "has_report": bool(self.report_file_path)
+        }
+
+# -----------------------------------------------------------------------------
+# Appointment Model (Doctor Consultation Booking)
 # -----------------------------------------------------------------------------
 class Appointment(db.Model):
     __tablename__ = 'appointments'
@@ -260,7 +1130,7 @@ class Appointment(db.Model):
     time_slot = db.Column(db.String(20), nullable=False)        # e.g. '10:00 AM'
     mode = db.Column(db.String(60), default="In-Person Clinic Visit")
     symptoms = db.Column(db.Text, nullable=True)
-    fee = db.Column(db.String(20), default="₹600")
+    fee = db.Column(db.String(20), default="₹500")
     status = db.Column(db.String(30), default="Confirmed")      # 'Confirmed', 'Pending', 'Completed', 'Cancelled'
     cancel_reason = db.Column(db.String(150), nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
@@ -270,7 +1140,22 @@ class Appointment(db.Model):
         db.UniqueConstraint('doctor_id', 'appointment_date', 'time_slot', name='uq_doctor_date_slot'),
     )
 
-    # Convenient template accessors matching existing frontend template properties
+    @hybrid_property
+    def patient_id(self):
+        return self.user_id
+
+    @patient_id.setter
+    def patient_id(self, val):
+        self.user_id = val
+
+    @hybrid_property
+    def appointment_time(self):
+        return self.time_slot
+
+    @appointment_time.setter
+    def appointment_time(self, val):
+        self.time_slot = val
+
     @property
     def doctor_name(self):
         return self.doctor.name if self.doctor else "Medical Doctor"
@@ -324,59 +1209,179 @@ class Appointment(db.Model):
         }
 
 # -----------------------------------------------------------------------------
-# Database Seeder (Safe Demonstration Sample Records)
+# Customer Notification Model (In-App Notification Center)
+# -----------------------------------------------------------------------------
+class Notification(db.Model):
+    __tablename__ = 'notifications'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    title = db.Column(db.String(120), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    category = db.Column(db.String(40), default='order') # order, prescription, appointment, lab, alert
+    link_url = db.Column(db.String(200), nullable=True)
+    is_read = db.Column(db.Boolean, default=False, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "title": self.title,
+            "message": self.message,
+            "category": self.category,
+            "link_url": self.link_url,
+            "is_read": self.is_read,
+            "created_at": self.created_at.strftime("%b %d, %I:%M %p") if self.created_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Audit Log Model (Security & Sensitive Administrative Traceability)
+# -----------------------------------------------------------------------------
+class AuditLog(db.Model):
+    __tablename__ = 'audit_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    action = db.Column(db.String(100), nullable=False) # PRESCRIPTION_REVIEW, STATUS_UPDATE, INVENTORY_CHANGE
+    target_type = db.Column(db.String(60), nullable=False) # Order, Prescription, Product, User
+    target_id = db.Column(db.String(60), nullable=True)
+    ip_address = db.Column(db.String(60), nullable=True)
+    details_json = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+# -----------------------------------------------------------------------------
+# Database Schema Auto-Migration
+# -----------------------------------------------------------------------------
+def ensure_schema_migrations(database: SQLAlchemy):
+    """Safely updates SQLite tables with missing columns across versions."""
+    with database.engine.connect() as conn:
+        migrations = [
+            ('doctors', 'locality', "VARCHAR(100) DEFAULT 'Sevoke Road'"),
+            ('doctors', 'is_sample_data', "BOOLEAN DEFAULT 1"),
+            ('hospitals', 'locality', "VARCHAR(100) DEFAULT 'Sevoke Road'"),
+            ('hospitals', 'is_sample_data', "BOOLEAN DEFAULT 1"),
+            ('pharmacies', 'locality', "VARCHAR(100) DEFAULT 'Sevoke Road'"),
+            ('pharmacies', 'last_updated_stock', "DATETIME"),
+            ('pharmacies', 'is_sample_data', "BOOLEAN DEFAULT 1"),
+            ('pharmacies', 'license_number', "VARCHAR(80) DEFAULT 'WB-SLG-PH-2026-001'"),
+            ('pharmacies', 'opening_time', "VARCHAR(20) DEFAULT '08:00 AM'"),
+            ('pharmacies', 'closing_time', "VARCHAR(20) DEFAULT '11:00 PM'"),
+            ('pharmacies', 'is_active', "BOOLEAN DEFAULT 1"),
+            ('pharmacies', 'rating', "FLOAT DEFAULT 4.6"),
+            ('pharmacies', 'reviews_count', "INTEGER DEFAULT 50"),
+            ('users', 'pharmacy_id', "INTEGER REFERENCES pharmacies(id)"),
+            ('users', 'doctor_id', "INTEGER REFERENCES doctors(id)"),
+        ]
+        for table, col, col_def in migrations:
+            try:
+                res = conn.execute(database.text(f"PRAGMA table_info({table})")).fetchall()
+                existing_cols = [r[1] for r in res]
+                if col not in existing_cols:
+                    conn.execute(database.text(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}"))
+                    conn.commit()
+            except Exception:
+                pass
+
+# -----------------------------------------------------------------------------
+# Database Seeder (Siliguri, West Bengal Location-Aware Complete Super App Dataset)
 # -----------------------------------------------------------------------------
 def seed_database(database: SQLAlchemy):
-    """Populates safe initial data into SQLite database if tables are empty."""
-    # 1. Seed Users (Demo Patient, Doctor & Admin)
-    if User.query.count() == 0:
-        demo_patient = User(
+    """Populates realistic, verified-style Siliguri healthcare data."""
+    ensure_schema_migrations(database)
+
+    # 1. Seed Users (Demo Patient, Pharmacy Staff, Doctor, Delivery & Admin)
+    patient = User.query.filter_by(email="patient@example.com").first()
+    if not patient:
+        patient = User(
             name="Arun Kumar",
             email="patient@example.com",
             phone="9876543210",
             role="patient",
             blood_group="B+ (Positive)",
-            emergency_contact="+91 98110 00000 (Spouse)"
+            emergency_contact="+91 98320 11000 (Family)"
         )
-        demo_patient.set_password("Patient@123")
+        patient.set_password("Patient@123")
+        database.session.add(patient)
 
-        demo_admin = User(
+    admin = User.query.filter_by(email="admin@example.com").first()
+    if not admin:
+        admin = User(
             name="Dr. Suresh Verma",
             email="admin@example.com",
-            phone="9810011223",
+            phone="9832011223",
             role="admin",
             blood_group="O+ (Positive)"
         )
-        demo_admin.set_password("Admin@123")
+        admin.set_password("Admin@123")
+        database.session.add(admin)
 
-        database.session.add_all([demo_patient, demo_admin])
-        database.session.commit()
+    pharm_staff = User.query.filter_by(email="pharmacy@example.com").first()
+    if not pharm_staff:
+        pharm_staff = User(
+            name="Rajesh Chemist",
+            email="pharmacy@example.com",
+            phone="9832044111",
+            role="pharmacy_staff",
+            blood_group="A+ (Positive)",
+            pharmacy_id=1
+        )
+        pharm_staff.set_password("Pharmacy@123")
+        database.session.add(pharm_staff)
 
-    # 2. Seed Doctors
-    if Doctor.query.count() == 0:
-        doctors_data = [
+    doc_user = User.query.filter_by(email="doctor@example.com").first()
+    if not doc_user:
+        doc_user = User(
+            name="Dr. Ananya Sharma",
+            email="doctor@example.com",
+            phone="9832024890",
+            role="healthcare_provider",
+            blood_group="AB+ (Positive)",
+            doctor_id=1
+        )
+        doc_user.set_password("Doctor@123")
+        database.session.add(doc_user)
+
+    delivery_rider = User.query.filter_by(email="delivery@example.com").first()
+    if not delivery_rider:
+        delivery_rider = User(
+            name="Bikram Thapa",
+            email="delivery@example.com",
+            phone="9832054321",
+            role="delivery_operator",
+            blood_group="O+ (Positive)"
+        )
+        delivery_rider.set_password("Delivery@123")
+        database.session.add(delivery_rider)
+
+    database.session.commit()
+
+    # 2. Seed Siliguri Doctors across 10 Localities
+    if Doctor.query.filter_by(city="Siliguri").count() < 10:
+        siliguri_doctors = [
             Doctor(
                 name="Dr. Ananya Sharma",
                 specialty="General Physician",
-                qualifications="MBBS, MD (Internal Medicine) - AIIMS",
+                qualifications="MBBS, MD (Internal Medicine) - NBMCH",
                 experience_years=11,
                 verification_status=True,
-                clinic_name="CareFirst Health Clinic",
-                clinic_address="Suite 204, Metro Plaza, Sector 18",
-                city="Delhi NCR",
-                latitude=28.5700,
-                longitude=77.3200,
-                distance_km=1.2,
-                consultation_fee=600,
+                clinic_name="CareFirst Health Clinic & Diagnostics",
+                clinic_address="Suite 204, Metro Plaza, Sevoke Road (Near Panitanki More)",
+                locality="Sevoke Road",
+                city="Siliguri",
+                latitude=26.7360,
+                longitude=88.4325,
+                distance_km=1.0,
+                consultation_fee=500,
                 rating=4.9,
                 reviews_count=184,
                 available_today=True,
                 availability_info="Available Today: 4:30 PM - 8:00 PM",
-                languages="English, Hindi",
-                about="Dr. Ananya Sharma has over 11 years of experience in internal medicine, lifestyle disorders, and preventive health checks. She is dedicated to evidence-based medical care and compassionate patient communication.",
-                phone="+91 98110 24890",
+                languages="English, Bengali, Hindi, Nepali",
+                about="Dr. Ananya Sharma has over 11 years of experience in internal medicine, infectious diseases, hypertension, and preventive primary care across North Bengal.",
+                phone="+91 98320 24890",
                 email="dr.ananya@carefirst.example.org",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Rajesh Iyer",
@@ -385,21 +1390,23 @@ def seed_database(database: SQLAlchemy):
                 experience_years=16,
                 verification_status=True,
                 clinic_name="HeartCare Advanced Center",
-                clinic_address="42, Dr. Ambedkar Road, Bandra West",
-                city="Mumbai",
-                latitude=19.0596,
-                longitude=72.8295,
-                distance_km=2.4,
-                consultation_fee=1200,
+                clinic_address="Uttorayon Medical Plaza, Block C, Matigara",
+                locality="Matigara",
+                city="Siliguri",
+                latitude=26.7145,
+                longitude=88.3780,
+                distance_km=5.5,
+                consultation_fee=900,
                 rating=4.95,
                 reviews_count=320,
                 available_today=True,
                 availability_info="Available Today: 5:00 PM - 7:30 PM",
-                languages="English, Hindi, Marathi, Tamil",
-                about="Dr. Rajesh Iyer is a senior consultant cardiologist specializing in clinical cardiology, hypertension control, ECG/Echocardiography evaluation, and preventative coronary care.",
-                phone="+91 98200 45671",
+                languages="English, Bengali, Hindi",
+                about="Dr. Rajesh Iyer is a senior consultant cardiologist specializing in clinical echocardiography, coronary artery diseases, hypertension, and preventive cardiology.",
+                phone="+91 98322 45671",
                 email="rajesh.iyer@heartcare.example.org",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Priya Patel",
@@ -408,21 +1415,23 @@ def seed_database(database: SQLAlchemy):
                 experience_years=8,
                 verification_status=True,
                 clinic_name="Glow & Care Skin Clinic",
-                clinic_address="88, 100 Feet Road, Indiranagar",
-                city="Bengaluru",
-                latitude=12.9784,
-                longitude=77.6408,
-                distance_km=3.1,
-                consultation_fee=750,
+                clinic_address="Venus More, Hill Cart Road",
+                locality="Hill Cart Road",
+                city="Siliguri",
+                latitude=26.7195,
+                longitude=88.4240,
+                distance_km=0.9,
+                consultation_fee=600,
                 rating=4.8,
                 reviews_count=142,
                 available_today=False,
                 availability_info="Next Available: Tomorrow 10:00 AM",
-                languages="English, Hindi, Kannada, Gujarati",
-                about="Dr. Priya Patel specializes in clinical dermatology, acne management, allergy diagnostics, and hair-scalp therapies with high patient satisfaction ratings.",
-                phone="+91 98450 12389",
+                languages="English, Bengali, Hindi",
+                about="Dr. Priya Patel specializes in clinical dermatology, fungal skin infections, acne therapy, hair-loss management, and allergy patch diagnostics.",
+                phone="+91 98325 12389",
                 email="priya.patel@glowcare.example.com",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Sameer Deshmukh",
@@ -431,44 +1440,48 @@ def seed_database(database: SQLAlchemy):
                 experience_years=9,
                 verification_status=True,
                 clinic_name="SmileCraft Dental Studio",
-                clinic_address="Shop 12, Crystal Heights, FC Road",
-                city="Pune",
-                latitude=18.5204,
-                longitude=73.8400,
-                distance_km=1.8,
-                consultation_fee=500,
+                clinic_address="Shop 12, Station Road, Pradhan Nagar",
+                locality="Pradhan Nagar",
+                city="Siliguri",
+                latitude=26.7320,
+                longitude=88.4190,
+                distance_km=1.3,
+                consultation_fee=400,
                 rating=4.75,
                 reviews_count=98,
                 available_today=True,
                 availability_info="Available Today: 2:00 PM - 6:30 PM",
-                languages="English, Hindi, Marathi",
-                about="Dr. Sameer provides painless dental treatments including restorative dentistry, root canals, teeth whitening, and preventive oral hygiene consultations.",
-                phone="+91 98230 77412",
+                languages="English, Bengali, Hindi",
+                about="Dr. Sameer provides gentle dental diagnostics, painless root canals, aesthetic tooth restorations, crown prosthetics, and preventive dental checkups.",
+                phone="+91 98321 77412",
                 email="sameer@smilecraft.example.com",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Kavita Nair",
                 specialty="Pediatrician",
-                qualifications="MBBS, DCH, DNB (Pediatrics)",
+                qualifications="MBBS, DCH, MD (Pediatrics) - AIIMS",
                 experience_years=12,
                 verification_status=True,
-                clinic_name="Little Wonders Child Health",
-                clinic_address="Plot 19, Banjara Hills Road No. 12",
-                city="Hyderabad",
-                latitude=17.4156,
-                longitude=78.4350,
-                distance_km=2.9,
-                consultation_fee=650,
+                clinic_name="Little Wonders Child Health Clinic",
+                clinic_address="Court More, Hospital Road, Hakim Para",
+                locality="Hakim Para",
+                city="Siliguri",
+                latitude=26.7120,
+                longitude=88.4330,
+                distance_km=1.7,
+                consultation_fee=500,
                 rating=4.9,
                 reviews_count=215,
                 available_today=True,
                 availability_info="Available Today: 11:00 AM - 3:00 PM",
-                languages="English, Hindi, Telugu, Malayalam",
-                about="Dr. Kavita Nair is a renowned pediatrician with special focus on newborn screening, child nutrition, immunization schedules, and childhood asthma management.",
-                phone="+91 98490 66321",
+                languages="English, Bengali, Hindi, Nepali",
+                about="Dr. Kavita Nair is a renowned pediatrician with special focus on newborn screening, childhood immunization schedules, developmental milestones, and pediatric asthma.",
+                phone="+91 98328 66321",
                 email="kavita.nair@littlewonders.example.org",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Arvind Varma",
@@ -477,217 +1490,507 @@ def seed_database(database: SQLAlchemy):
                 experience_years=14,
                 verification_status=True,
                 clinic_name="VisionPlus Laser Eye Center",
-                clinic_address="14/2, Central Avenue, Green Park",
-                city="Delhi NCR",
-                latitude=28.5580,
-                longitude=77.2020,
-                distance_km=4.0,
-                consultation_fee=700,
-                rating=4.85,
-                reviews_count=164,
+                clinic_address="Near Champasari More, Sukna Road",
+                locality="Champasari",
+                city="Siliguri",
+                latitude=26.7510,
+                longitude=88.4110,
+                distance_km=3.3,
+                consultation_fee=450,
+                rating=4.65,
+                reviews_count=87,
                 available_today=True,
-                availability_info="Available Today: 3:00 PM - 7:00 PM",
-                languages="English, Hindi",
-                about="Dr. Arvind Varma is an experienced ophthalmologist handling digital eye strain, diabetic retinopathy screening, cataract consultation, and corrective vision care.",
-                phone="+91 98100 88231",
+                availability_info="Available Today: 3:30 PM - 7:00 PM",
+                languages="English, Bengali, Hindi",
+                about="Dr. Arvind Varma provides computerized eye testing, cataract evaluations, corneal infection management, glaucoma screening, and pediatric squint correction.",
+                phone="+91 98323 55902",
                 email="arvind.varma@visionplus.example.com",
-                avatar="/static/images/doctor-placeholder.svg"
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Rohan Gupta",
-                specialty="General Physician",
-                qualifications="MBBS, DNB (Family Medicine)",
-                experience_years=6,
-                verification_status=False,
-                clinic_name="Gupta Family Clinic",
-                clinic_address="B-41, Vikas Marg, Preet Vihar",
-                city="Delhi NCR",
-                latitude=28.6350,
-                longitude=77.2950,
-                distance_km=5.6,
-                consultation_fee=None,
-                rating=4.3,
-                reviews_count=32,
+                specialty="Orthopedic Surgeon",
+                qualifications="MBBS, MS (Orthopedics), Joint Replacement Fellow",
+                experience_years=13,
+                verification_status=True,
+                clinic_name="Bone & Joint Care Clinic",
+                clinic_address="Sevoke Road 2nd Mile, Near Checkpost",
+                locality="Bhaktinagar",
+                city="Siliguri",
+                latitude=26.7410,
+                longitude=88.4520,
+                distance_km=2.6,
+                consultation_fee=650,
+                rating=4.85,
+                reviews_count=165,
                 available_today=True,
-                availability_info="Verification Pending — Inquire with clinic",
-                languages="English, Hindi",
-                about="Dr. Rohan Gupta offers primary care and home-visit assessments for elderly patients. Provider documentation is currently undergoing MediNear verification.",
-                phone="+91 98111 99012",
-                email="rohan.gupta@example.com",
-                avatar="/static/images/doctor-placeholder.svg"
+                availability_info="Available Today: 5:30 PM - 8:30 PM",
+                languages="English, Bengali, Hindi, Nepali",
+                about="Dr. Rohan Gupta specializes in knee arthritis, spinal disk pain, complex sports ligament trauma, fracture management, and joint replacement therapy.",
+                phone="+91 98329 44321",
+                email="rohan.gupta@orthospine.example.com",
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             ),
             Doctor(
                 name="Dr. Meenakshi Sundaram",
-                specialty="Cardiologist",
-                qualifications="MBBS, MD, DM (Cardiology)",
-                experience_years=19,
+                specialty="ENT Specialist",
+                qualifications="MBBS, MS (ENT), Head & Neck Surgery",
+                experience_years=10,
                 verification_status=True,
-                clinic_name="Apex Cardiac Institute",
-                clinic_address="7th Floor, Tower B, Koramangala",
-                city="Bengaluru",
-                latitude=12.9352,
-                longitude=77.6245,
-                distance_km=4.5,
-                consultation_fee=1100,
-                rating=4.92,
-                reviews_count=278,
+                clinic_name="Swastha ENT & Sinus Care",
+                clinic_address="Military Road, Near Army Camp, Salugara",
+                locality="Salugara",
+                city="Siliguri",
+                latitude=26.7650,
+                longitude=88.4680,
+                distance_km=5.8,
+                consultation_fee=500,
+                rating=4.7,
+                reviews_count=110,
                 available_today=False,
-                availability_info="Next Available: Tomorrow 4:00 PM",
-                languages="English, Hindi, Tamil, Kannada",
-                about="Leading consultant in cardiovascular disease management, post-stent cardiac rehabilitation, and diagnostic lipidology.",
-                phone="+91 98440 33119",
-                email="meenakshi.s@apexcardiac.example.org",
-                avatar="/static/images/doctor-placeholder.svg"
+                availability_info="Next Available: Thursday 11:00 AM",
+                languages="English, Bengali, Hindi",
+                about="Dr. Meenakshi handles sinus endoscopies, chronic allergy rhinitis, pediatric tonsillitis, hearing impairment testing, and vertigo rehabilitation.",
+                phone="+91 98324 88234",
+                email="meenakshi@swasthaent.example.org",
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
+            ),
+            Doctor(
+                name="Dr. Sourav Sengupta",
+                specialty="General Physician",
+                qualifications="MBBS, DNB (Family Medicine)",
+                experience_years=8,
+                verification_status=True,
+                clinic_name="NBU Community Health Practice",
+                clinic_address="Opposite NBU Gate 2, Shiv Mandir",
+                locality="Shiv Mandir",
+                city="Siliguri",
+                latitude=26.6980,
+                longitude=88.3560,
+                distance_km=8.5,
+                consultation_fee=350,
+                rating=4.8,
+                reviews_count=94,
+                available_today=True,
+                availability_info="Available Today: 9:00 AM - 1:00 PM",
+                languages="English, Bengali, Hindi",
+                about="Dr. Sourav Sengupta delivers compassionate primary healthcare, seasonal fever management, geriatric checkups, and routine diabetes screening.",
+                phone="+91 98326 12345",
+                email="sourav.sengupta@nbuhealth.example.com",
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
+            ),
+            Doctor(
+                name="Dr. Sunita Barman",
+                specialty="Gynecologist & Obstetrician",
+                qualifications="MBBS, DGO, MS (Obstetrics & Gynecology)",
+                experience_years=15,
+                verification_status=True,
+                clinic_name="Matri Care Maternity & Women Clinic",
+                clinic_address="Airport Road, Bihar More, Bagdogra",
+                locality="Bagdogra",
+                city="Siliguri",
+                latitude=26.6930,
+                longitude=88.3180,
+                distance_km=12.5,
+                consultation_fee=550,
+                rating=4.9,
+                reviews_count=178,
+                available_today=True,
+                availability_info="Available Today: 4:00 PM - 7:30 PM",
+                languages="English, Bengali, Hindi, Nepali",
+                about="Dr. Sunita Barman provides prenatal care, high-risk pregnancy monitoring, adolescent gynecological wellness, and menopause counseling.",
+                phone="+91 98327 98765",
+                email="sunita.barman@matricare.example.com",
+                avatar="/static/images/doctor-placeholder.svg",
+                is_sample_data=True
             )
         ]
-        database.session.add_all(doctors_data)
+        database.session.add_all(siliguri_doctors)
         database.session.commit()
 
-    # 3. Seed Hospitals
-    if Hospital.query.count() == 0:
-        hospitals_data = [
+    # 3. Seed Siliguri Hospitals & Trauma Centers
+    if Hospital.query.count() < 7:
+        siliguri_hospitals = [
             Hospital(
-                name="Apollo Multi-Specialty Hospital",
-                category="Super-Speciality Tertiary Care",
-                address="Sarita Vihar, Delhi Mathura Road",
-                city="Delhi NCR",
-                latitude=28.5284,
-                longitude=77.2917,
-                distance_km=3.2,
+                name="North Bengal Medical College & Hospital (NBMCH)",
+                category="Government Medical College & Tertiary Hospital",
+                address="Sushrutanagar, Near North Bengal University, Shiv Mandir",
+                locality="Shiv Mandir",
+                city="Siliguri",
+                latitude=26.6980,
+                longitude=88.3560,
+                distance_km=8.5,
                 emergency_24x7=True,
-                icu_beds_available=14,
-                emergency_contact="+91 11 2692 5858",
-                general_contact="+91 11 2692 5801",
-                services_str="24x7 Emergency Trauma, Cardiac Cath Lab, ICU & NICU, Advanced CT/MRI, Stroke Unit, Blood Bank",
-                rating=4.8
+                icu_beds_available=32,
+                emergency_contact="0353 258 5478",
+                general_contact="0353 258 5479",
+                services_str="24x7 Emergency, Trauma Center, Neonatal ICU (NICU), Dialysis, Blood Bank, Cardiology ICU, Burns Unit",
+                rating=4.5,
+                verification_status=True,
+                is_sample_data=True
             ),
             Hospital(
-                name="Fortis Healthcare & Research Institute",
-                category="Multispecialty Hospital",
-                address="Sector 44, Opposite Huda City Centre",
-                city="Delhi NCR",
-                latitude=28.4595,
-                longitude=77.0726,
-                distance_km=4.8,
+                name="Siliguri District Hospital",
+                category="Government District Hospital",
+                address="Court More, Hospital Road, Hakim Para",
+                locality="Hakim Para",
+                city="Siliguri",
+                latitude=26.7120,
+                longitude=88.4330,
+                distance_km=1.7,
+                emergency_24x7=True,
+                icu_beds_available=16,
+                emergency_contact="0353 253 1184",
+                general_contact="0353 253 1185",
+                services_str="24x7 Emergency, Maternal Wing, General Surgery, Pediatric Inpatient, Ambulance Service, Pathology Lab",
+                rating=4.3,
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Hospital(
+                name="Neotia Getwel Healthcare Centre",
+                category="Super-Specialty Hospital",
+                address="Uttorayon Township, National Highway 31, Matigara",
+                locality="Matigara",
+                city="Siliguri",
+                latitude=26.7145,
+                longitude=88.3780,
+                distance_km=5.5,
+                emergency_24x7=True,
+                icu_beds_available=24,
+                emergency_contact="0353 660 3000",
+                general_contact="0353 660 3333",
+                services_str="24x7 Trauma Unit, Cardiac ICU, Cath Lab, Neurology, Advanced Dialysis, Multi-Organ Critical Care",
+                rating=4.8,
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Hospital(
+                name="Medica North Bengal Clinic",
+                category="Multi-Specialty Private Hospital",
+                address="Meghnath Saha Sarani, Pradhan Nagar",
+                locality="Pradhan Nagar",
+                city="Siliguri",
+                latitude=26.7320,
+                longitude=88.4190,
+                distance_km=1.3,
+                emergency_24x7=True,
+                icu_beds_available=18,
+                emergency_contact="0353 660 9999",
+                general_contact="0353 660 9900",
+                services_str="24x7 Emergency, Coronary Care Unit (CCU), Critical Care, Orthopedic Surgery, Diagnostic Imaging, 24x7 Pharmacy",
+                rating=4.7,
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Hospital(
+                name="Mitra's Nursing Home & Polyclinic",
+                category="General & Surgical Nursing Home",
+                address="Venus More, Hill Cart Road",
+                locality="Hill Cart Road",
+                city="Siliguri",
+                latitude=26.7195,
+                longitude=88.4240,
+                distance_km=0.9,
                 emergency_24x7=True,
                 icu_beds_available=8,
-                emergency_contact="+91 124 492 1021",
-                general_contact="+91 124 492 1000",
-                services_str="24x7 Emergency, Oncology Wing, Organ Transplant, Dialysis Unit, Ambulance Fleet",
-                rating=4.7
+                emergency_contact="0353 252 2341",
+                general_contact="0353 252 2342",
+                services_str="24x7 Emergency, Day Care Surgery, Pediatric Inpatient, Pathology Laboratory",
+                rating=4.4,
+                verification_status=True,
+                is_sample_data=True
             ),
             Hospital(
-                name="Lilavati Hospital & Research Centre",
-                category="Premier Multi-Specialty Hospital",
-                address="A-791, Bandra Reclamation, Bandra West",
-                city="Mumbai",
-                latitude=19.0515,
-                longitude=72.8290,
-                distance_km=2.1,
+                name="Desun Hospital Siliguri",
+                category="Super-Specialty Tertiary Hospital",
+                address="Medical Checkpost, Fulbari Bypass Road",
+                locality="Bhaktinagar",
+                city="Siliguri",
+                latitude=26.7410,
+                longitude=88.4520,
+                distance_km=2.6,
                 emergency_24x7=True,
-                icu_beds_available=6,
-                emergency_contact="+91 22 2675 1000",
-                general_contact="+91 22 2675 1555",
-                services_str="24x7 Cardiac Emergency, Pediatric Intensive Care, Neuro-trauma, Pathology Lab 24/7",
-                rating=4.85
+                icu_beds_available=20,
+                emergency_contact="0353 711 0000",
+                general_contact="0353 711 0001",
+                services_str="24x7 Trauma & Burn Unit, Cardiac Surgery, Medical Oncology, Intensive Care",
+                rating=4.6,
+                verification_status=True,
+                is_sample_data=True
             ),
             Hospital(
-                name="Manipal Hospital Whitefield",
-                category="Multi-Specialty Healthcare",
-                address="143, HAL Old Airport Road, Kodihalli",
-                city="Bengaluru",
-                latitude=12.9592,
-                longitude=77.6569,
-                distance_km=5.0,
+                name="Dr. Chhang's Super Speciality Hospital",
+                category="Specialized Surgical & Critical Care Hospital",
+                address="Salugara, Sevoke Road",
+                locality="Salugara",
+                city="Siliguri",
+                latitude=26.7650,
+                longitude=88.4680,
+                distance_km=5.8,
                 emergency_24x7=True,
-                icu_beds_available=11,
-                emergency_contact="+91 80 2502 4444",
-                general_contact="+91 80 2502 3333",
-                services_str="Accident & Emergency 24/7, Critical Care Medicine, Comprehensive Diagnostics, Pharmacy 24/7",
-                rating=4.75
+                icu_beds_available=10,
+                emergency_contact="0353 259 0555",
+                general_contact="0353 259 0556",
+                services_str="24x7 Emergency, ENT & Head-Neck Surgery, Micro-vascular ICU, Ambulance",
+                rating=4.6,
+                verification_status=True,
+                is_sample_data=True
             )
         ]
-        database.session.add_all(hospitals_data)
+        database.session.add_all(siliguri_hospitals)
         database.session.commit()
 
-    # 4. Seed Pharmacies
-    if Pharmacy.query.count() == 0:
-        pharmacies_data = [
+    # 4. Seed Siliguri Pharmacies
+    if Pharmacy.query.count() < 8:
+        siliguri_pharmacies = [
             Pharmacy(
-                name="MedPlus 24x7 Pharmacy & Healthcare",
-                address="Shop 4, Ground Floor, Central Market, Sector 18",
-                city="Delhi NCR",
-                latitude=28.5710,
-                longitude=77.3215,
-                distance_km=0.8,
+                name="Apollo Pharmacy (Sevoke Road)",
+                address="Near Panitanki More, Sevoke Road",
+                locality="Sevoke Road",
+                city="Siliguri",
+                latitude=26.7360,
+                longitude=88.4325,
+                distance_km=1.0,
                 is_24x7=True,
                 home_delivery=True,
-                contact="+91 11 4102 9911",
+                contact="+91 353 254 1122",
+                license_number="WB-SLG-PH-2026-001",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.8,
+                reviews_count=210,
                 stock_sample_json=json.dumps({
-                    "Paracetamol 650mg": {"status": "In Stock", "updated": "15 mins ago"},
-                    "Amoxicillin 500mg": {"status": "In Stock", "updated": "45 mins ago"},
-                    "Cetirizine 10mg": {"status": "In Stock", "updated": "20 mins ago"},
-                    "Azithromycin 500mg": {"status": "Limited Stock", "updated": "1 hour ago"},
-                    "Insulin Glargine Pen": {"status": "Contact to Verify", "updated": "3 hours ago"}
-                })
+                    "Paracetamol 650mg": "In Stock (45 strips)",
+                    "Amoxicillin 500mg": "In Stock (30 strips)",
+                    "Azithromycin 500mg": "In Stock (18 strips)",
+                    "Metformin 500mg": "In Stock (50 strips)",
+                    "Atorvastatin 10mg": "In Stock (22 strips)",
+                    "Digital BP Monitor": "In Stock (5 units)",
+                    "ORS Electral Sachets": "In Stock (80 packets)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
             ),
             Pharmacy(
-                name="Apollo Pharmacy — Express Delivery",
-                address="Plot 12, Hill Road, Bandra West",
-                city="Mumbai",
-                latitude=19.0550,
-                longitude=72.8310,
-                distance_km=1.4,
+                name="Frank Ross Pharmacy (Hill Cart Road)",
+                address="Venus More, Hill Cart Road",
+                locality="Hill Cart Road",
+                city="Siliguri",
+                latitude=26.7195,
+                longitude=88.4240,
+                distance_km=0.9,
                 is_24x7=True,
                 home_delivery=True,
-                contact="+91 22 2640 1818",
+                contact="+91 353 252 6633",
+                license_number="WB-SLG-PH-2026-002",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.7,
+                reviews_count=180,
                 stock_sample_json=json.dumps({
-                    "Paracetamol 650mg": {"status": "In Stock", "updated": "10 mins ago"},
-                    "Metformin 500mg": {"status": "In Stock", "updated": "30 mins ago"},
-                    "Pantoprazole 40mg": {"status": "In Stock", "updated": "25 mins ago"},
-                    "Atorvastatin 10mg": {"status": "In Stock", "updated": "1 hour ago"},
-                    "Salbutamol Inhaler": {"status": "In Stock", "updated": "50 mins ago"}
-                })
+                    "Insulin Glargine": "In Stock (Cool Storage)",
+                    "Pantoprazole 40mg": "In Stock (60 strips)",
+                    "Cetirizine 10mg": "In Stock (40 strips)",
+                    "Vitamin C Chewable": "In Stock (35 bottles)",
+                    "Asthalin Inhaler": "In Stock (12 units)",
+                    "Paracetamol 500mg": "In Stock (55 strips)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
             ),
             Pharmacy(
-                name="Wellness Forever Chemist & Superstore",
-                address="100 Feet Road, Near Metro Station, Indiranagar",
-                city="Bengaluru",
-                latitude=12.9770,
-                longitude=77.6420,
-                distance_km=2.2,
-                is_24x7=True,
-                home_delivery=True,
-                contact="+91 80 4115 8800",
-                stock_sample_json=json.dumps({
-                    "Paracetamol 650mg": {"status": "In Stock", "updated": "5 mins ago"},
-                    "ORS Sachet": {"status": "In Stock", "updated": "15 mins ago"},
-                    "Vitamin C 500mg": {"status": "In Stock", "updated": "2 hours ago"},
-                    "Dolo 650": {"status": "In Stock", "updated": "20 mins ago"},
-                    "Nebulizer Kit": {"status": "Limited Stock", "updated": "4 hours ago"}
-                })
-            ),
-            Pharmacy(
-                name="City Care Day Chemist",
-                address="Shop 2, Laxmi Nivas, FC Road, Shivajinagar",
-                city="Pune",
-                latitude=18.5240,
-                longitude=73.8420,
-                distance_km=1.9,
+                name="MedPlus Pharmacy (Pradhan Nagar)",
+                address="Junction Station Road, Pradhan Nagar",
+                locality="Pradhan Nagar",
+                city="Siliguri",
+                latitude=26.7320,
+                longitude=88.4190,
+                distance_km=1.3,
                 is_24x7=False,
-                home_delivery=False,
-                contact="+91 20 2553 4411",
+                home_delivery=True,
+                contact="+91 353 251 7788",
+                license_number="WB-SLG-PH-2026-003",
+                opening_time="07:30 AM",
+                closing_time="11:30 PM",
+                rating=4.6,
+                reviews_count=140,
                 stock_sample_json=json.dumps({
-                    "Paracetamol 650mg": {"status": "In Stock", "updated": "1 hour ago"},
-                    "Ibuprofen 400mg": {"status": "In Stock", "updated": "2 hours ago"},
-                    "Cough Syrup (Guaifenesin)": {"status": "In Stock", "updated": "2 hours ago"}
-                })
+                    "Dolo 650": "In Stock (70 strips)",
+                    "Ibuprofen 400mg": "In Stock (25 strips)",
+                    "Amlodipine 5mg": "In Stock (40 strips)",
+                    "Montelukast 10mg": "In Stock (20 strips)",
+                    "Betadine Ointment": "In Stock (15 tubes)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Pharmacy(
+                name="Sanjivani Chemist & Surgical (Hakim Para)",
+                address="Opposite District Hospital Gate, Court Road, Hakim Para",
+                locality="Hakim Para",
+                city="Siliguri",
+                latitude=26.7120,
+                longitude=88.4330,
+                distance_km=1.7,
+                is_24x7=True,
+                home_delivery=False,
+                contact="+91 353 253 4455",
+                license_number="WB-SLG-PH-2026-004",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.5,
+                reviews_count=95,
+                stock_sample_json=json.dumps({
+                    "Emergency IV Fluids (NS/RL)": "In Stock (100 bottles)",
+                    "Sterile Surgical Gauze": "In Stock (80 packs)",
+                    "Post-Surgery Dressing": "In Stock (50 packs)",
+                    "Ceftriaxone Injection": "In Stock (30 vials)",
+                    "Paracetamol Infusion": "In Stock (25 units)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Pharmacy(
+                name="Getwel MediStore (Matigara)",
+                address="Near Neotia Getwel Hospital, Uttorayon, Matigara",
+                locality="Matigara",
+                city="Siliguri",
+                latitude=26.7145,
+                longitude=88.3780,
+                distance_km=5.5,
+                is_24x7=True,
+                home_delivery=True,
+                contact="+91 353 660 3050",
+                license_number="WB-SLG-PH-2026-005",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.9,
+                reviews_count=230,
+                stock_sample_json=json.dumps({
+                    "Clopidogrel 75mg": "In Stock (40 strips)",
+                    "Enoxaparin Injection": "In Stock (20 syringes)",
+                    "Meropenem 1g": "In Stock (15 vials)",
+                    "Paracetamol 650mg": "In Stock (60 strips)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Pharmacy(
+                name="Lifeline 24x7 Chemist (Shiv Mandir)",
+                address="Opposite NBMCH Emergency Gate, Sushrutanagar, Shiv Mandir",
+                locality="Shiv Mandir",
+                city="Siliguri",
+                latitude=26.6980,
+                longitude=88.3560,
+                distance_km=8.5,
+                is_24x7=True,
+                home_delivery=False,
+                contact="+91 353 258 5999",
+                license_number="WB-SLG-PH-2026-006",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.6,
+                reviews_count=190,
+                stock_sample_json=json.dumps({
+                    "Trauma First Aid Kit": "In Stock (25 kits)",
+                    "Anti-Snake Venom (ASV)": "Contact pharmacy to confirm availability",
+                    "Blood Transfusion Sets": "In Stock (40 units)",
+                    "Tetanus Toxoid Injection": "In Stock (50 ampoules)",
+                    "Paracetamol 500mg": "In Stock (90 strips)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Pharmacy(
+                name="Green Cross Pharmacy (Salugara)",
+                address="Sevoke Road, Near Salugara Monastery Gate",
+                locality="Salugara",
+                city="Siliguri",
+                latitude=26.7650,
+                longitude=88.4680,
+                distance_km=5.8,
+                is_24x7=False,
+                home_delivery=True,
+                contact="+91 353 259 8811",
+                license_number="WB-SLG-PH-2026-007",
+                opening_time="08:00 AM",
+                closing_time="10:30 PM",
+                rating=4.5,
+                reviews_count=85,
+                stock_sample_json=json.dumps({
+                    "Paracetamol 650mg": "In Stock (35 strips)",
+                    "Cough Syrup (Benadryl)": "In Stock (20 bottles)",
+                    "Herbal Antacid": "In Stock (30 packs)",
+                    "Multivitamin Capsules": "In Stock (40 strips)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
+            ),
+            Pharmacy(
+                name="Bagdogra Airport Health Medicos (Bagdogra)",
+                address="NH31, Near Bagdogra Airport More",
+                locality="Bagdogra",
+                city="Siliguri",
+                latitude=26.6930,
+                longitude=88.3180,
+                distance_km=12.5,
+                is_24x7=True,
+                home_delivery=True,
+                contact="+91 353 255 1200",
+                license_number="WB-SLG-PH-2026-008",
+                opening_time="24 Hours",
+                closing_time="24 Hours",
+                rating=4.7,
+                reviews_count=115,
+                stock_sample_json=json.dumps({
+                    "Motion Sickness (Avomine)": "In Stock (50 strips)",
+                    "Paracetamol 650mg": "In Stock (40 strips)",
+                    "ORS Ready Drinks": "In Stock (60 tetra-packs)",
+                    "N95 Protective Masks": "In Stock (100 pcs)",
+                    "Hand Sanitizer (100ml)": "In Stock (45 bottles)"
+                }),
+                last_updated_stock=get_utc_now(),
+                verification_status=True,
+                is_sample_data=True
             )
         ]
-        database.session.add_all(pharmacies_data)
+        database.session.add_all(siliguri_pharmacies)
         database.session.commit()
 
-    # 5. Seed Initial Appointments for Demo Patient
+    # 5. Seed Medicine Inventory Records (Legacy table)
+    if MedicineInventory.query.count() == 0:
+        inv_list = []
+        for pharm in Pharmacy.query.all():
+            stock_data = {}
+            if pharm.stock_sample_json:
+                try:
+                    stock_data = json.loads(pharm.stock_sample_json)
+                except Exception:
+                    pass
+            for med_name, status in stock_data.items():
+                inv_list.append(MedicineInventory(
+                    pharmacy_id=pharm.id,
+                    medicine_name=med_name,
+                    stock_status=status if isinstance(status, str) else "In Stock",
+                    updated_at=pharm.last_updated_stock or get_utc_now()
+                ))
+        if inv_list:
+            database.session.add_all(inv_list)
+            database.session.commit()
+
+    # 6. Seed Demonstration Appointments
     if Appointment.query.count() == 0:
         demo_user = User.query.filter_by(email="patient@example.com").first()
         doc1 = Doctor.query.filter_by(name="Dr. Ananya Sharma").first()
@@ -707,7 +2010,7 @@ def seed_database(database: SQLAlchemy):
                 time_slot="05:30 PM",
                 mode="In-Person Clinic Visit",
                 symptoms="Follow-up checkup for routine blood panel review",
-                fee="₹600",
+                fee="₹500",
                 status="Confirmed"
             ))
         if doc2:
@@ -722,7 +2025,7 @@ def seed_database(database: SQLAlchemy):
                 time_slot="06:00 PM",
                 mode="Cardiology Consultation",
                 symptoms="Hypertension monitoring and ECG evaluation",
-                fee="₹1,200",
+                fee="₹900",
                 status="Pending"
             ))
         if doc4:
@@ -737,12 +2040,1036 @@ def seed_database(database: SQLAlchemy):
                 time_slot="03:00 PM",
                 mode="Dental Scaling & Checkup",
                 symptoms="Routine teeth cleaning",
-                fee="₹500",
+                fee="₹400",
                 status="Completed"
             ))
-
         database.session.add_all(sample_appointments)
         database.session.commit()
+
+    # 7. Seed Healthcare Products Catalogue (32 Authentic Indian Medicines & Supplies)
+    if Product.query.count() == 0:
+        catalog_products = [
+            # Fever & Pain Relief
+            Product(
+                sku="MED-DOLO-650",
+                name="Dolo 650 Tablet",
+                generic_name="Paracetamol 650mg",
+                brand="Micro Labs",
+                manufacturer="Micro Labs Ltd.",
+                category="Fever & Pain Relief",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="Fast-acting antipyretic and analgesic for fever, body ache, mild osteoarthritis, and headache.",
+                usage_instructions="Take 1 tablet every 6 to 8 hours as prescribed. Do not exceed 4 tablets in 24 hours.",
+                side_effects="Rare: mild nausea or skin rash. Avoid alcohol while taking paracetamol.",
+                base_mrp=35.0,
+                selling_price=30.0,
+                discount_percent=14,
+                image_url="/static/images/medicines/dolo650.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-CALPOL-500",
+                name="Calpol 500mg Tablet",
+                generic_name="Paracetamol 500mg",
+                brand="GSK",
+                manufacturer="GlaxoSmithKline Pharmaceuticals",
+                category="Fever & Pain Relief",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="Standard paracetamol formulation for prompt reduction of mild to moderate fever and body discomfort.",
+                usage_instructions="1 tablet orally after meals up to 3 times a day as required.",
+                side_effects="Generally safe when used within recommended dosage limits.",
+                base_mrp=22.0,
+                selling_price=19.5,
+                discount_percent=11,
+                image_url="/static/images/medicines/calpol.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-COMBIFLAM",
+                name="Combiflam Tablet",
+                generic_name="Ibuprofen 400mg + Paracetamol 325mg",
+                brand="Sanofi",
+                manufacturer="Sanofi India Ltd.",
+                category="Fever & Pain Relief",
+                dosage_form="Tablet",
+                pack_size="Strip of 20 tablets",
+                description="Dual-action anti-inflammatory and pain reliever for toothache, muscular sprains, and back pain.",
+                usage_instructions="Take 1 tablet after meals with plenty of water. Not recommended on an empty stomach.",
+                side_effects="May cause stomach upset or acid reflux in sensitive patients.",
+                base_mrp=48.0,
+                selling_price=42.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/combiflam.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-MEFTAL-SPAS",
+                name="Meftal-Spas Tablet",
+                generic_name="Mefenamic Acid 250mg + Dicyclomine 10mg",
+                brand="Blue Cross",
+                manufacturer="Blue Cross Laboratories Ltd.",
+                category="Fever & Pain Relief",
+                dosage_form="Tablet",
+                pack_size="Strip of 10 tablets",
+                description="Antispasmodic and analgesic for acute spasmodic abdominal cramps, colic, and menstrual pain.",
+                usage_instructions="As directed by physician. Take after food with water.",
+                side_effects="Dizziness, dry mouth, blurred vision in rare cases.",
+                base_mrp=56.0,
+                selling_price=49.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/meftal_spas.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-VOLINI-GEL",
+                name="Volini Joint & Muscle Pain Relief Gel",
+                generic_name="Diclofenac Diethylamine + Methyl Salicylate + Menthol",
+                brand="Sun Pharma",
+                manufacturer="Sun Pharmaceutical Industries Ltd.",
+                category="Fever & Pain Relief",
+                dosage_form="Gel",
+                pack_size="Tube of 50g",
+                description="Fast-absorbing topical pain relief gel for neck, back, knee joint arthritis, and sports strain.",
+                usage_instructions="Apply thin layer gently to affected areas 3-4 times daily. Do not apply to broken skin.",
+                side_effects="Mild local warmth or skin redness.",
+                base_mrp=165.0,
+                selling_price=145.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/volini.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+
+            # Antibiotics & Anti-Infectives (Rx Required)
+            Product(
+                sku="MED-AUGMENTIN-625",
+                name="Augmentin 625 Duo Tablet",
+                generic_name="Amoxicillin 500mg + Clavulanic Acid 125mg",
+                brand="GSK",
+                manufacturer="GlaxoSmithKline",
+                category="Antibiotics & Anti-Infectives",
+                dosage_form="Tablet",
+                pack_size="Strip of 10 tablets",
+                description="Broad-spectrum penicillin antibiotic for respiratory tract infections, sinusitis, ENT, and skin infections.",
+                usage_instructions="Strictly as prescribed by a licensed doctor. Must complete entire course.",
+                side_effects="Mild diarrhea, nausea, abdominal discomfort.",
+                base_mrp=225.0,
+                selling_price=204.0,
+                discount_percent=9,
+                image_url="/static/images/medicines/augmentin.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-AZITHRAL-500",
+                name="Azithral 500 Tablet",
+                generic_name="Azithromycin 500mg",
+                brand="Alembic",
+                manufacturer="Alembic Pharmaceuticals Ltd.",
+                category="Antibiotics & Anti-Infectives",
+                dosage_form="Tablet",
+                pack_size="Strip of 5 tablets",
+                description="Macrolide antibiotic indicated for bacterial pharyngitis, bronchitis, and soft-tissue infections.",
+                usage_instructions="Take once daily 1 hour before or 2 hours after meals for 3 to 5 days as prescribed.",
+                side_effects="Nausea, gastrointestinal cramps, transient taste alteration.",
+                base_mrp=135.0,
+                selling_price=120.0,
+                discount_percent=11,
+                image_url="/static/images/medicines/azithral.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-TAXIM-O-200",
+                name="Taxim-O 200 Tablet",
+                generic_name="Cefixime 200mg",
+                brand="Alkem",
+                manufacturer="Alkem Laboratories Ltd.",
+                category="Antibiotics & Anti-Infectives",
+                dosage_form="Tablet",
+                pack_size="Strip of 10 tablets",
+                description="Oral 3rd-generation cephalosporin for uncomplicated urinary tract and typhoid infections.",
+                usage_instructions="Take twice daily after food under qualified medical guidance.",
+                side_effects="Loose stools, indigestion, headache.",
+                base_mrp=125.0,
+                selling_price=112.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/taximo.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-CIFRAN-500",
+                name="Cifran 500 Tablet",
+                generic_name="Ciprofloxacin 500mg",
+                brand="Sun Pharma",
+                manufacturer="Sun Pharmaceutical Industries Ltd.",
+                category="Antibiotics & Anti-Infectives",
+                dosage_form="Tablet",
+                pack_size="Strip of 10 tablets",
+                description="Fluoroquinolone antibiotic for bacterial gastroenteritis, bone infections, and severe UTI.",
+                usage_instructions="Take twice daily with copious fluids. Avoid concurrent antacids or dairy.",
+                side_effects="Nausea, tendon discomfort, light sensitivity.",
+                base_mrp=52.0,
+                selling_price=46.0,
+                discount_percent=11,
+                image_url="/static/images/medicines/cifran.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+
+            # Diabetes Care
+            Product(
+                sku="MED-GLYCOMET-GP2",
+                name="Glycomet-GP 2 Tablet",
+                generic_name="Glimepiride 2mg + Metformin 500mg (SR)",
+                brand="USV",
+                manufacturer="USV Pvt. Ltd.",
+                category="Diabetes Care",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="Combination anti-diabetic formulation for glycemic control in adult Type 2 Diabetes Mellitus.",
+                usage_instructions="Take once daily with morning breakfast or main meal as prescribed.",
+                side_effects="Risk of hypoglycemia if meals are skipped, metallic taste, nausea.",
+                base_mrp=155.0,
+                selling_price=138.0,
+                discount_percent=11,
+                image_url="/static/images/medicines/glycomet.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ACCU-CHECK-STRIPS",
+                name="Accu-Chek Active 50 Glucose Test Strips",
+                generic_name="Blood Glucose Diagnostic Test Strips",
+                brand="Roche",
+                manufacturer="Roche Diabetes Care India",
+                category="Diabetes Care",
+                dosage_form="Device",
+                pack_size="Box of 50 test strips",
+                description="Precision capillary blood glucose test strips for regular self-monitoring of blood sugar.",
+                usage_instructions="Insert strip into Accu-Chek Active meter, apply small blood drop, read result in 5 seconds.",
+                side_effects="None.",
+                base_mrp=1075.0,
+                selling_price=950.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/accuchek.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-LANTUS-SOLOSTAR",
+                name="Lantus 100IU/ml SoloStar Prefilled Pen",
+                generic_name="Insulin Glargine 100 Units/ml",
+                brand="Sanofi",
+                manufacturer="Sanofi India Ltd.",
+                category="Diabetes Care",
+                dosage_form="Injection",
+                pack_size="1 prefilled pen of 3ml",
+                description="Once-daily long-acting basal insulin analog for 24-hour baseline blood glucose control.",
+                usage_instructions="Subcutaneous injection once daily at the same time every day. Store between 2°C to 8°C.",
+                side_effects="Hypoglycemia, local injection site lipodystrophy.",
+                base_mrp=735.0,
+                selling_price=680.0,
+                discount_percent=7,
+                image_url="/static/images/medicines/lantus.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+
+            # Cardiac & Blood Pressure
+            Product(
+                sku="MED-TELMA-40",
+                name="Telma 40 Tablet",
+                generic_name="Telmisartan 40mg",
+                brand="Glenmark",
+                manufacturer="Glenmark Pharmaceuticals Ltd.",
+                category="Cardiac & Blood Pressure",
+                dosage_form="Tablet",
+                pack_size="Strip of 30 tablets",
+                description="Angiotensin II receptor antagonist for essential hypertension and cardiovascular risk reduction.",
+                usage_instructions="Take 1 tablet daily with or without food at the same time each day.",
+                side_effects="Dizziness, mild hypotension, sinus congestion.",
+                base_mrp=155.0,
+                selling_price=138.0,
+                discount_percent=11,
+                image_url="/static/images/medicines/telma.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-AMLONG-5",
+                name="Amlong 5 Tablet",
+                generic_name="Amlodipine 5mg",
+                brand="Micro Labs",
+                manufacturer="Micro Labs Ltd.",
+                category="Cardiac & Blood Pressure",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="Calcium channel blocker for management of high blood pressure and chronic stable angina.",
+                usage_instructions="Take 1 tablet daily as advised by your cardiologist.",
+                side_effects="Peripheral ankle swelling, flushing, fatigue.",
+                base_mrp=49.0,
+                selling_price=42.0,
+                discount_percent=14,
+                image_url="/static/images/medicines/amlong.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ATORVA-10",
+                name="Atorva 10 Tablet",
+                generic_name="Atorvastatin 10mg",
+                brand="Zydus",
+                manufacturer="Zydus Cadila",
+                category="Cardiac & Blood Pressure",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="HMG-CoA reductase inhibitor (statin) to lower LDL bad cholesterol and prevent heart attacks.",
+                usage_instructions="Take 1 tablet at night after dinner.",
+                side_effects="Muscle aches, mild liver enzyme changes, constipation.",
+                base_mrp=108.0,
+                selling_price=94.0,
+                discount_percent=13,
+                image_url="/static/images/medicines/atorva.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ECOSPRIN-75",
+                name="Ecosprin 75 Tablet",
+                generic_name="Aspirin Gastro-Resistant 75mg",
+                brand="USV",
+                manufacturer="USV Pvt. Ltd.",
+                category="Cardiac & Blood Pressure",
+                dosage_form="Tablet",
+                pack_size="Strip of 14 tablets",
+                description="Low-dose antiplatelet agent for secondary prevention of stroke, angina, and arterial thrombosis.",
+                usage_instructions="Swallow whole with food. Do not crush or chew.",
+                side_effects="Mild stomach irritation, increased bleeding tendency.",
+                base_mrp=6.5,
+                selling_price=5.5,
+                discount_percent=15,
+                image_url="/static/images/medicines/ecosprin.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+
+            # Digestive & Acidity
+            Product(
+                sku="MED-PAN-D",
+                name="Pan-D Capsule",
+                generic_name="Pantoprazole 40mg + Domperidone 30mg (SR)",
+                brand="Alkem",
+                manufacturer="Alkem Laboratories Ltd.",
+                category="Digestive & Acidity",
+                dosage_form="Capsule",
+                pack_size="Strip of 15 capsules",
+                description="Proton pump inhibitor with prokinetic agent for GERD, acid reflux, heartburn, and nausea.",
+                usage_instructions="Take 1 capsule early morning empty stomach 30 minutes before breakfast.",
+                side_effects="Dry mouth, transient headache, mild diarrhea.",
+                base_mrp=215.0,
+                selling_price=189.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/pand.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-OMEZ-20",
+                name="Omez 20 Capsule",
+                generic_name="Omeprazole 20mg",
+                brand="Dr. Reddy's",
+                manufacturer="Dr. Reddy's Laboratories Ltd.",
+                category="Digestive & Acidity",
+                dosage_form="Capsule",
+                pack_size="Strip of 20 capsules",
+                description="Standard acid suppressor for relief of gastritis, peptic ulcers, and recurrent sour belching.",
+                usage_instructions="Take 1 capsule on an empty stomach in the morning.",
+                side_effects="Flatulence, abdominal cramps, headache.",
+                base_mrp=68.0,
+                selling_price=58.0,
+                discount_percent=14,
+                image_url="/static/images/medicines/omez.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-DIGENE-GEL",
+                name="Digene Antacid Gel Mint 200ml",
+                generic_name="Magnesium Hydroxide + Aluminium Hydroxide + Simethicone",
+                brand="Abbott",
+                manufacturer="Abbott India Ltd.",
+                category="Digestive & Acidity",
+                dosage_form="Syrup",
+                pack_size="Bottle of 200ml",
+                description="Cool mint-flavored liquid antacid providing rapid cooling relief from severe heartburn and gas pain.",
+                usage_instructions="Take 2 teaspoonfuls (10ml) after meals and at bedtime as needed.",
+                side_effects="Rare: mild laxative effect.",
+                base_mrp=158.0,
+                selling_price=142.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/digene.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ELECTRAL-ORS",
+                name="Electral ORS WHO Formula Powder 21.8g",
+                generic_name="Oral Rehydration Salts (WHO Formula)",
+                brand="FDC",
+                manufacturer="FDC Ltd.",
+                category="Digestive & Acidity",
+                dosage_form="Sachet",
+                pack_size="Sachet of 21.8g",
+                description="Scientifically balanced rehydration formula for dehydration caused by diarrhea, vomiting, and heat exhaustion.",
+                usage_instructions="Dissolve entire contents of packet into exactly 1 litre of clean drinking water.",
+                side_effects="None when properly diluted.",
+                base_mrp=23.0,
+                selling_price=21.0,
+                discount_percent=8,
+                image_url="/static/images/medicines/electral.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+
+            # Respiratory, Cough & Allergy
+            Product(
+                sku="MED-ASTHALIN-INHALER",
+                name="Asthalin 100mcg CFC-Free Inhaler",
+                generic_name="Salbutamol 100mcg per actuation",
+                brand="Cipla",
+                manufacturer="Cipla Ltd.",
+                category="Respiratory, Cough & Allergy",
+                dosage_form="Inhaler",
+                pack_size="Canister of 200 metered doses",
+                description="Fast-acting bronchodilator for rapid relief of acute bronchospasm, asthma attacks, and COPD wheezing.",
+                usage_instructions="1-2 puffs inhaled as needed for sudden breathlessness. Rinse mouth after use.",
+                side_effects="Tremors in fingers, tachycardia, transient nervousness.",
+                base_mrp=175.0,
+                selling_price=158.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/asthalin.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-BUDECORT-200",
+                name="Budecort 200 Inhaler",
+                generic_name="Budesonide 200mcg",
+                brand="Cipla",
+                manufacturer="Cipla Ltd.",
+                category="Respiratory, Cough & Allergy",
+                dosage_form="Inhaler",
+                pack_size="Canister of 200 metered doses",
+                description="Maintenance corticosteroid inhaler to prevent asthma flare-ups and reduce bronchial airway inflammation.",
+                usage_instructions="1 puff twice daily continuously as prescribed. Always gargle with water post-inhalation.",
+                side_effects="Oral thrush (prevented by rinsing), throat irritation.",
+                base_mrp=398.0,
+                selling_price=360.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/budecort.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ASCORIL-LS",
+                name="Ascoril LS Syrup 100ml",
+                generic_name="Levosalbutamol + Ambroxol + Guaiphenesin",
+                brand="Glenmark",
+                manufacturer="Glenmark Pharmaceuticals Ltd.",
+                category="Respiratory, Cough & Allergy",
+                dosage_form="Syrup",
+                pack_size="Bottle of 100ml",
+                description="Triple action expectorant to liquefy sticky mucus, clear chest congestion, and ease wet cough.",
+                usage_instructions="5ml to 10ml three times daily after food. Shake well before use.",
+                side_effects="Mild palpitations, drowsiness, nausea.",
+                base_mrp=125.0,
+                selling_price=112.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/ascoril.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-ALLEGRA-120",
+                name="Allegra 120mg Tablet",
+                generic_name="Fexofenadine Hydrochloride 120mg",
+                brand="Sanofi",
+                manufacturer="Sanofi India Ltd.",
+                category="Respiratory, Cough & Allergy",
+                dosage_form="Tablet",
+                pack_size="Strip of 10 tablets",
+                description="Non-sedating modern antihistamine for seasonal allergic rhinitis, runny nose, sneezing, and hives.",
+                usage_instructions="Take 1 tablet once daily with water. Avoid fruit juices within 2 hours of dose.",
+                side_effects="Non-drowsy. Rare mild headache.",
+                base_mrp=228.0,
+                selling_price=205.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/allegra.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+
+            # Skin, Antiseptic & Wound Care
+            Product(
+                sku="MED-BETADINE-OINT",
+                name="Betadine 5% Antiseptic Ointment 20g",
+                generic_name="Povidone-Iodine 5% w/w",
+                brand="Win-Medicare",
+                manufacturer="Win-Medicare Pvt. Ltd.",
+                category="Skin & Antiseptics",
+                dosage_form="Ointment",
+                pack_size="Tube of 20g",
+                description="Broad-spectrum microbicidal ointment for cuts, burns, scrapes, and post-operative wound dressing.",
+                usage_instructions="Clean wound and apply sparingly 1 to 2 times daily. May cover with sterile bandage.",
+                side_effects="Transient stinging on open wounds.",
+                base_mrp=82.0,
+                selling_price=74.0,
+                discount_percent=10,
+                image_url="/static/images/medicines/betadine.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-CANDID-B",
+                name="Candid-B Skin Cream 20g",
+                generic_name="Clotrimazole 1% + Beclomethasone 0.025%",
+                brand="Glenmark",
+                manufacturer="Glenmark Pharmaceuticals Ltd.",
+                category="Skin & Antiseptics",
+                dosage_form="Cream",
+                pack_size="Tube of 20g",
+                description="Antifungal with mild steroid for itchy ringworm, athlete's foot, sweat rashes, and fungal eczema.",
+                usage_instructions="Apply thin film to affected skin twice daily for 1 to 2 weeks as advised.",
+                side_effects="Local burning or skin thinning if used excessively.",
+                base_mrp=168.0,
+                selling_price=149.0,
+                discount_percent=11,
+                image_url="/static/images/medicines/candidb.svg",
+                is_prescription_required=True,
+                is_active=True
+            ),
+            Product(
+                sku="MED-DETTOL-250",
+                name="Dettol Antiseptic Liquid 250ml",
+                generic_name="Chloroxylenol Antiseptic Solution",
+                brand="Reckitt",
+                manufacturer="Reckitt Benckiser India",
+                category="Skin & Antiseptics",
+                dosage_form="Liquid",
+                pack_size="Bottle of 250ml",
+                description="Trusted household antiseptic for first-aid wound disinfection, personal hygiene, and surface cleaning.",
+                usage_instructions="Dilute 1 cap in water for washing cuts and scrapes.",
+                side_effects="Do not swallow. Keep away from eyes.",
+                base_mrp=160.0,
+                selling_price=145.0,
+                discount_percent=9,
+                image_url="/static/images/medicines/dettol.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+
+            # Vitamins, Minerals & First Aid Devices
+            Product(
+                sku="MED-SHELCAL-500",
+                name="Shelcal 500 Tablet",
+                generic_name="Calcium Carbonate 1250mg + Vitamin D3 250 IU",
+                brand="Torrent",
+                manufacturer="Torrent Pharmaceuticals Ltd.",
+                category="Vitamins & Supplements",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 tablets",
+                description="Essential calcium and vitamin D3 supplement for bone density, osteoporosis prevention, and joint vitality.",
+                usage_instructions="Take 1 tablet daily after lunch or dinner with a glass of water.",
+                side_effects="Mild constipation or bloating in rare cases.",
+                base_mrp=138.0,
+                selling_price=122.0,
+                discount_percent=12,
+                image_url="/static/images/medicines/shelcal.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-BECOSULES",
+                name="Becosules Performance Capsule",
+                generic_name="B-Complex Vitamins + Vitamin C + Zinc",
+                brand="Pfizer",
+                manufacturer="Pfizer Ltd.",
+                category="Vitamins & Supplements",
+                dosage_form="Capsule",
+                pack_size="Strip of 15 capsules",
+                description="High-potency vitamin B-complex with zinc for immunity boosting, mouth ulcers, and physical energy.",
+                usage_instructions="1 capsule daily after a meal.",
+                side_effects="Harmless bright yellow discoloration of urine.",
+                base_mrp=58.0,
+                selling_price=49.0,
+                discount_percent=15,
+                image_url="/static/images/medicines/becosules.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-LIMCEE-500",
+                name="Limcee 500mg Chewable Tablet (Orange)",
+                generic_name="Vitamin C (Ascorbic Acid) 500mg",
+                brand="Abbott",
+                manufacturer="Abbott Healthcare Pvt. Ltd.",
+                category="Vitamins & Supplements",
+                dosage_form="Tablet",
+                pack_size="Strip of 15 chewable tablets",
+                description="Chewable vitamin C antioxidant for cellular immunity, wound healing, and collagen synthesis.",
+                usage_instructions="Chew 1 tablet daily. Do not swallow whole.",
+                side_effects="Safe and well-tolerated.",
+                base_mrp=26.0,
+                selling_price=22.0,
+                discount_percent=15,
+                image_url="/static/images/medicines/limcee.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-DIGITAL-THERMO",
+                name="Dr. Morepen Digital Thermometer MT-100",
+                generic_name="Digital Clinical Oral & Axillary Thermometer",
+                brand="Dr. Morepen",
+                manufacturer="Morepen Laboratories Ltd.",
+                category="First Aid & Devices",
+                dosage_form="Device",
+                pack_size="1 unit with protective case",
+                description="Accurate, 60-second digital temperature measurement with fever alarm beep and auto-shutoff.",
+                usage_instructions="Place under tongue or armpit until beep sounds.",
+                side_effects="None.",
+                base_mrp=195.0,
+                selling_price=165.0,
+                discount_percent=15,
+                image_url="/static/images/medicines/thermometer.svg",
+                is_prescription_required=False,
+                is_active=True
+            ),
+            Product(
+                sku="MED-OMRON-BP",
+                name="Omron HEM-7120 Digital Blood Pressure Monitor",
+                generic_name="Automatic Upper Arm Digital BP Monitor",
+                brand="Omron",
+                manufacturer="Omron Healthcare India",
+                category="First Aid & Devices",
+                dosage_form="Device",
+                pack_size="1 monitor with arm cuff",
+                description="Clinically validated digital blood pressure monitor with Intellisense technology and hypertension indicator.",
+                usage_instructions="Wrap cuff around left upper arm at heart level and press Start.",
+                side_effects="None.",
+                base_mrp=2290.0,
+                selling_price=1890.0,
+                discount_percent=17,
+                image_url="/static/images/medicines/omron.svg",
+                is_prescription_required=False,
+                is_active=True
+            )
+        ]
+        database.session.add_all(catalog_products)
+        database.session.commit()
+
+    # 8. Seed Pharmacy Inventories (Connecting Products to Siliguri Pharmacies)
+    if PharmacyInventory.query.count() == 0:
+        pharmacies = Pharmacy.query.all()
+        products = Product.query.all()
+        inv_entries = []
+
+        for p_idx, pharm in enumerate(pharmacies):
+            for prod_idx, prod in enumerate(products):
+                # Distribute inventory with realistic stock variances across Siliguri pharmacies
+                base_stock = 25 + ((p_idx * 7 + prod_idx * 11) % 45)
+                # Keep a couple items low-stock for testing alerts
+                if prod_idx in [3, 8] and p_idx == 0:
+                    base_stock = 6 # Low stock trigger (< 10)
+                elif prod_idx == 11 and p_idx > 2:
+                    base_stock = 0 # Out of stock at certain pharmacies
+
+                inv_entries.append(PharmacyInventory(
+                    pharmacy_id=pharm.id,
+                    product_id=prod.id,
+                    stock_quantity=base_stock,
+                    reserved_quantity=0,
+                    unit_price=prod.selling_price,
+                    is_available=(base_stock > 0),
+                    reorder_threshold=10,
+                    last_restocked_at=get_utc_now()
+                ))
+
+        database.session.add_all(inv_entries)
+        database.session.commit()
+
+    # 9. Seed Siliguri Diagnostic Laboratories
+    if Laboratory.query.count() == 0:
+        labs = [
+            Laboratory(
+                name="Dr. Lal PathLabs (Sevoke Road)",
+                address="Opposite Planet Mall, 2nd Mile, Sevoke Road",
+                locality="Sevoke Road",
+                city="Siliguri",
+                latitude=26.7360,
+                longitude=88.4325,
+                distance_km=1.0,
+                contact="+91 353 254 8800",
+                accreditation="NABL & CAP Certified National Reference Lab",
+                rating=4.8,
+                home_collection_enabled=True,
+                opening_hours="07:00 AM - 08:30 PM",
+                is_sample_data=True
+            ),
+            Laboratory(
+                name="SRL Diagnostics / Agilus (Hill Cart Road)",
+                address="Venus More, Near Central Bank, Hill Cart Road",
+                locality="Hill Cart Road",
+                city="Siliguri",
+                latitude=26.7195,
+                longitude=88.4240,
+                distance_km=0.9,
+                contact="+91 353 252 7711",
+                accreditation="NABL Accredited Diagnostics Chain",
+                rating=4.7,
+                home_collection_enabled=True,
+                opening_hours="07:00 AM - 08:00 PM",
+                is_sample_data=True
+            ),
+            Laboratory(
+                name="Suraksha Diagnostic & Clinic (Matigara)",
+                address="City Centre Commercial Block, NH31, Matigara",
+                locality="Matigara",
+                city="Siliguri",
+                latitude=26.7145,
+                longitude=88.3780,
+                distance_km=5.5,
+                contact="+91 353 660 7000",
+                accreditation="NABL Accredited & High-Resolution Imaging",
+                rating=4.6,
+                home_collection_enabled=True,
+                opening_hours="06:30 AM - 09:00 PM",
+                is_sample_data=True
+            ),
+            Laboratory(
+                name="NBMCH Central Pathology & Diagnostics (Shiv Mandir)",
+                address="Medical College Campus, Sushrutanagar, Shiv Mandir",
+                locality="Shiv Mandir",
+                city="Siliguri",
+                latitude=26.6980,
+                longitude=88.3560,
+                distance_km=8.5,
+                contact="+91 353 258 5480",
+                accreditation="Government Medical College Tertiary Pathology Lab",
+                rating=4.5,
+                home_collection_enabled=False,
+                opening_hours="24x7 Emergency / OPD: 08:00 AM - 02:00 PM",
+                is_sample_data=True
+            )
+        ]
+        database.session.add_all(labs)
+        database.session.commit()
+
+    # 10. Seed Diagnostic Lab Tests
+    if LabTest.query.count() == 0:
+        lab_lal = Laboratory.query.filter_by(name="Dr. Lal PathLabs (Sevoke Road)").first()
+        lab_srl = Laboratory.query.filter_by(name="SRL Diagnostics / Agilus (Hill Cart Road)").first()
+        lab_suraksha = Laboratory.query.filter_by(name="Suraksha Diagnostic & Clinic (Matigara)").first()
+
+        lab_tests = [
+            LabTest(
+                lab_id=lab_lal.id if lab_lal else 1,
+                test_code="LAB-CBC",
+                test_name="Complete Blood Count (CBC with ESR)",
+                category="Routine Blood Tests",
+                description="Comprehensive evaluation of red blood cells, white blood cells, platelets, hemoglobin, and infection markers.",
+                fasting_required=False,
+                preparation_notes="No special preparation required. Routine sample collection.",
+                mrp=450.0,
+                price=350.0,
+                turnaround_hours=12,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_lal.id if lab_lal else 1,
+                test_code="LAB-LIPID",
+                test_name="Lipid Profile (Cholesterol, HDL, LDL, Triglycerides)",
+                category="Lipid & Cardiac",
+                description="Measures total cholesterol, good HDL, bad LDL, and triglycerides to evaluate cardiovascular stroke and heart risk.",
+                fasting_required=True,
+                preparation_notes="10 to 12 hours overnight fasting mandatory. Water is allowed.",
+                mrp=800.0,
+                price=650.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_lal.id if lab_lal else 1,
+                test_code="LAB-HBA1C",
+                test_name="HbA1c (Glycosylated Hemoglobin Test)",
+                category="Diabetic Profiles",
+                description="Accurately assesses 3-month average blood glucose control for diabetes diagnosis and tracking.",
+                fasting_required=False,
+                preparation_notes="Fasting not required. Can be done anytime during the day.",
+                mrp=550.0,
+                price=420.0,
+                turnaround_hours=12,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_srl.id if lab_srl else 2,
+                test_code="LAB-LFT",
+                test_name="Liver Function Test (LFT 11 Parameters)",
+                category="Liver & Kidney",
+                description="Evaluates liver enzymes (SGOT, SGPT, ALP), total protein, albumin, and bilirubin levels.",
+                fasting_required=True,
+                preparation_notes="8 to 10 hours fasting recommended for optimal accuracy.",
+                mrp=900.0,
+                price=720.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_srl.id if lab_srl else 2,
+                test_code="LAB-KFT",
+                test_name="Kidney Function Test (KFT / RFT with Electrolytes)",
+                category="Liver & Kidney",
+                description="Evaluates renal health including serum creatinine, blood urea nitrogen, uric acid, sodium, and potassium.",
+                fasting_required=False,
+                preparation_notes="Avoid heavy protein meals on the morning of test.",
+                mrp=850.0,
+                price=690.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_srl.id if lab_srl else 2,
+                test_code="LAB-THYROID",
+                test_name="Thyroid Profile Total (T3, T4, TSH)",
+                category="Thyroid Care",
+                description="Screens for hypothyroidism or hyperthyroidism and metabolic imbalances.",
+                fasting_required=True,
+                preparation_notes="Early morning fasting sample preferred before taking thyroid medications.",
+                mrp=650.0,
+                price=490.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_suraksha.id if lab_suraksha else 3,
+                test_code="LAB-VIT-D",
+                test_name="Vitamin D (25-Hydroxy) Level",
+                category="Routine Blood Tests",
+                description="Checks for vitamin D deficiency affecting bone density, fatigue, and immune health.",
+                fasting_required=False,
+                preparation_notes="No fasting required.",
+                mrp=1400.0,
+                price=1050.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_suraksha.id if lab_suraksha else 3,
+                test_code="LAB-VIT-B12",
+                test_name="Vitamin B12 (Cyanocobalamin) Test",
+                category="Routine Blood Tests",
+                description="Assesses active vitamin B12 in blood for tingling in hands/feet, memory issues, or anemia.",
+                fasting_required=True,
+                preparation_notes="8 hours fasting recommended.",
+                mrp=1100.0,
+                price=850.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            ),
+            LabTest(
+                lab_id=lab_suraksha.id if lab_suraksha else 3,
+                test_code="LAB-FULL-BODY",
+                test_name="Comprehensive Full Body Health Checkup (68 Tests)",
+                category="Full Body Checkup",
+                description="Master health checkup covering CBC, Lipid, Liver, Kidney, HbA1c, Thyroid, Urine, and Electrolytes.",
+                fasting_required=True,
+                preparation_notes="10-12 hours overnight fasting mandatory. Free home sample collection included.",
+                mrp=2800.0,
+                price=1799.0,
+                turnaround_hours=24,
+                home_collection=True,
+                is_active=True
+            )
+        ]
+        database.session.add_all(lab_tests)
+        database.session.commit()
+
+    # 11. Seed Demo Customer Address
+    demo_patient = User.query.filter_by(email="patient@example.com").first()
+    if demo_patient and Address.query.filter_by(user_id=demo_patient.id).count() == 0:
+        addr1 = Address(
+            user_id=demo_patient.id,
+            label="Home",
+            recipient_name="Arun Kumar",
+            recipient_phone="9876543210",
+            street_address="Flat 302, Green Valley Apartments, Near Panitanki More",
+            locality="Sevoke Road",
+            city="Siliguri",
+            pincode="734001",
+            landmark="Opposite Planet Mall",
+            latitude=26.7360,
+            longitude=88.4325,
+            is_default=True
+        )
+        addr2 = Address(
+            user_id=demo_patient.id,
+            label="Office",
+            recipient_name="Arun Kumar",
+            recipient_phone="9876543210",
+            street_address="Floor 4, Uttorayon Commercial Complex",
+            locality="Matigara",
+            city="Siliguri",
+            pincode="734010",
+            landmark="Near City Centre Mall",
+            latitude=26.7145,
+            longitude=88.3780,
+            is_default=False
+        )
+        database.session.add_all([addr1, addr2])
+        database.session.commit()
+
+    # 12. Seed Demo Orders, Fulfilment Groups, and Event Timeline
+    if demo_patient and Order.query.filter_by(user_id=demo_patient.id).count() == 0:
+        prod1 = Product.query.filter_by(sku="MED-DOLO-650").first()
+        prod2 = Product.query.filter_by(sku="MED-PAN-D").first()
+        pharm1 = Pharmacy.query.filter_by(name="Apollo Pharmacy (Sevoke Road)").first()
+
+        if prod1 and pharm1:
+            demo_order = Order(
+                order_number="MN-ORD-2026-1001",
+                user_id=demo_patient.id,
+                customer_name="Arun Kumar",
+                customer_phone="9876543210",
+                customer_email="patient@example.com",
+                delivery_address_text="Flat 302, Green Valley Apartments, Near Panitanki More, Sevoke Road, Siliguri - 734001",
+                delivery_locality="Sevoke Road",
+                delivery_city="Siliguri",
+                delivery_pincode="734001",
+                delivery_lat=26.7360,
+                delivery_lng=88.4325,
+                requires_prescription=False,
+                prescription_verified=True,
+                status="DISPATCHED",
+                subtotal=prod1.selling_price * 2,
+                delivery_fee=30.0,
+                tax_amount=round((prod1.selling_price * 2) * 0.05, 2),
+                total_amount=round((prod1.selling_price * 2) + 30.0 + (prod1.selling_price * 2 * 0.05), 2),
+                payment_status="SUCCESSFUL",
+                payment_method="SIMULATED_UPI",
+                estimated_delivery_time="Within 25 minutes",
+                created_at=get_utc_now()
+            )
+            database.session.add(demo_order)
+            database.session.commit()
+
+            # Create Fulfilment Group
+            fg = FulfilmentGroup(
+                order_id=demo_order.id,
+                pharmacy_id=pharm1.id,
+                status="DISPATCHED",
+                accepted_at=get_utc_now(),
+                dispatched_at=get_utc_now()
+            )
+            database.session.add(fg)
+            database.session.commit()
+
+            # Create Order Item
+            oi = OrderItem(
+                order_id=demo_order.id,
+                fulfilment_group_id=fg.id,
+                product_id=prod1.id,
+                pharmacy_id=pharm1.id,
+                product_name=prod1.name,
+                generic_name=prod1.generic_name,
+                quantity=2,
+                unit_price=prod1.selling_price,
+                total_price=prod1.selling_price * 2,
+                is_prescription_required=False
+            )
+            database.session.add(oi)
+
+            # Create Delivery Assignment
+            da = DeliveryAssignment(
+                order_id=demo_order.id,
+                rider_name="Bikram Thapa",
+                rider_phone="+91 98320 54321",
+                status="OUT_FOR_DELIVERY",
+                pickup_address=pharm1.address,
+                delivery_address=demo_order.delivery_address_text,
+                current_lat=26.7340,
+                current_lng=88.4310,
+                assigned_at=get_utc_now(),
+                picked_up_at=get_utc_now()
+            )
+            database.session.add(da)
+
+            # Create Order Events
+            events = [
+                OrderEvent(
+                    order_id=demo_order.id,
+                    from_status=None,
+                    to_status="PLACED",
+                    event_type="ORDER_CREATED",
+                    message="Order successfully placed by customer via Simulated UPI.",
+                    created_at=get_utc_now()
+                ),
+                OrderEvent(
+                    order_id=demo_order.id,
+                    from_status="PLACED",
+                    to_status="ACCEPTED",
+                    event_type="PHARMACY_ACCEPTED",
+                    message="Apollo Pharmacy (Sevoke Road) verified inventory and accepted order.",
+                    created_at=get_utc_now()
+                ),
+                OrderEvent(
+                    order_id=demo_order.id,
+                    from_status="ACCEPTED",
+                    to_status="DISPATCHED",
+                    event_type="ORDER_DISPATCHED",
+                    message="Medicine order packaged and picked up by Siliguri express rider Bikram Thapa.",
+                    created_at=get_utc_now()
+                )
+            ]
+            database.session.add_all(events)
+
+            # Create Payment Record
+            payment = Payment(
+                order_id=demo_order.id,
+                transaction_ref="TXN-SIM-SLG-8901",
+                gateway="SIMULATED_UPI",
+                amount=demo_order.total_amount,
+                currency="INR",
+                status="SUCCESSFUL",
+                idempotency_key="IDEMP-MN-ORD-1001"
+            )
+            database.session.add(payment)
+
+            # Seed Customer Notification
+            notif = Notification(
+                user_id=demo_patient.id,
+                title="Order Dispatched!",
+                message="Your medicine order MN-ORD-2026-1001 is on its way with rider Bikram Thapa.",
+                category="order",
+                link_url=f"/order/{demo_order.order_number}"
+            )
+            database.session.add(notif)
+            database.session.commit()
 
 # -----------------------------------------------------------------------------
 # Standalone Model Diagnostics Runner
@@ -750,18 +3077,25 @@ def seed_database(database: SQLAlchemy):
 if __name__ == "__main__":
     import sys
     sys.modules.setdefault('models', sys.modules[__name__])
-    print("=" * 60)
-    print(" MediNear AI — Database Models & Diagnostics (models.py)")
-    print("=" * 60)
+    print("=" * 65)
+    print(" MediNear AI 3.0 — Comprehensive Super App Database Diagnostics")
+    print("=" * 65)
     try:
         from app import app
         with app.app_context():
-            print(f" [+] Registered Users:       {User.query.count()}")
-            print(f" [+] Listed Doctors:        {Doctor.query.count()}")
-            print(f" [+] Partner Hospitals:     {Hospital.query.count()}")
-            print(f" [+] Verified Pharmacies:   {Pharmacy.query.count()}")
-            print(f" [+] Total Appointments:    {Appointment.query.count()}")
-            print("\n [SUCCESS] Models and SQLite database verified successfully.")
+            print(f" [+] Registered Users:         {User.query.count()}")
+            print(f" [+] Siliguri Doctors:         {Doctor.query.count()}")
+            print(f" [+] Siliguri Hospitals:       {Hospital.query.count()}")
+            print(f" [+] Siliguri Pharmacies:      {Pharmacy.query.count()}")
+            print(f" [+] Medicine Products:        {Product.query.count()}")
+            print(f" [+] Pharmacy Stock Records:   {PharmacyInventory.query.count()}")
+            print(f" [+] Diagnostic Laboratories:  {Laboratory.query.count()}")
+            print(f" [+] Diagnostic Tests Menu:    {LabTest.query.count()}")
+            print(f" [+] Total Orders:             {Order.query.count()}")
+            print(f" [+] Doctor Appointments:      {Appointment.query.count()}")
+            print("\n [SUCCESS] All MediNear AI 3.0 database models compiled and verified.")
     except Exception as e:
         print(f" [ERROR] Could not inspect database models: {e}")
+        import traceback
+        traceback.print_exc()
         sys.exit(1)

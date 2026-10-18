@@ -1,0 +1,265 @@
+{% extends 'base.html' %}
+
+{% block title %}Delivery Operations Console — Siliguri Express Riders — MediNear AI{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<style>
+  .delivery-header {
+    background: linear-gradient(135deg, #0284C7 0%, #087F8C 100%);
+    color: #FFFFFF;
+    border-radius: var(--radius-lg);
+    padding: 1.75rem 2rem;
+    margin-bottom: 2rem;
+    box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.3);
+  }
+  .assignment-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--radius-md);
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    transition: all 0.2s ease;
+  }
+  .assignment-card:hover {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+  }
+  .route-step {
+    position: relative;
+    padding-left: 2rem;
+    margin-bottom: 1.25rem;
+  }
+  .route-step::before {
+    content: '';
+    position: absolute;
+    left: 7px;
+    top: 24px;
+    bottom: -15px;
+    width: 2px;
+    background: #CBD5E1;
+  }
+  .route-step:last-child::before {
+    display: none;
+  }
+  .route-icon {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.65rem;
+    color: white;
+  }
+  .icon-pickup { background: #087F8C; }
+  .icon-drop { background: #EF4444; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Rider Header -->
+  <div class="delivery-header">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <span class="badge bg-white bg-opacity-25 text-white mb-2 px-2 py-1 rounded-pill">
+          <i class="bi bi-bicycle"></i> Siliguri Express Hyperlocal Fulfilment
+        </span>
+        <h1 class="h2 fw-bold mb-1">Delivery Operations Console</h1>
+        <p class="mb-0 text-white-50" style="font-size: 0.9rem;">
+          Fast medicine dispatch across Sevoke Road, Hill Cart Road, Matigara, Pradhan Nagar &amp; Bagdogra.
+        </p>
+      </div>
+      <div>
+        <span class="badge bg-white text-dark px-3 py-2 fw-semibold shadow-sm">
+          <i class="bi bi-activity text-success"></i> Active Dispatches: {{ assignments|length }}
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Operational Simulation Notice -->
+  <div class="alert alert-info border border-info-subtle shadow-sm mb-4 d-flex align-items-start gap-2">
+    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-1"></i>
+    <div style="font-size: 0.88rem;">
+      <strong>Prototype Notice:</strong> Tracking and delivery assignment in this version use transactional state updates and Siliguri location routes. No simulated GPS tracking is fabricated. Status transitions update client timelines immediately.
+    </div>
+  </div>
+
+  <!-- Assigned Deliveries -->
+  <div class="row">
+    <div class="col-12">
+      {% if assignments %}
+        {% for da in assignments %}
+        {% set order = da.order %}
+        <div class="assignment-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom pb-3 mb-3">
+            <div>
+              <span class="fw-bold fs-5 text-dark">{{ order.order_number }}</span>
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-2">
+                {{ da.status.replace('_', ' ') }}
+              </span>
+              <span class="badge bg-light text-muted border ms-1">
+                Order: {{ order.status.replace('_', ' ') }}
+              </span>
+            </div>
+            <div class="text-muted" style="font-size: 0.85rem;">
+              <i class="bi bi-clock"></i> Assigned: {{ da.assigned_at.strftime('%d %b %Y, %I:%M %p') }}
+            </div>
+          </div>
+
+          <div class="row g-4">
+            <!-- Route Details -->
+            <div class="col-lg-7">
+              <div class="route-step">
+                <div class="route-icon icon-pickup"><i class="bi bi-arrow-up"></i></div>
+                <div class="fw-bold text-dark" style="font-size: 0.9rem;">Pharmacy Pickup Location</div>
+                <div class="text-muted" style="font-size: 0.85rem;">{{ da.pickup_address }}</div>
+                <a href="https://www.openstreetmap.org/search?query={{ da.pickup_address|urlencode }}" target="_blank" class="btn btn-link btn-sm p-0 text-teal text-decoration-none" style="font-size: 0.8rem;">
+                  <i class="bi bi-map"></i> View Map Directions
+                </a>
+              </div>
+
+              <div class="route-step">
+                <div class="route-icon icon-drop"><i class="bi bi-arrow-down"></i></div>
+                <div class="fw-bold text-dark" style="font-size: 0.9rem;">Customer Drop Location</div>
+                <div class="text-dark fw-semibold" style="font-size: 0.88rem;">{{ order.customer_name }} &bull; {{ order.customer_phone }}</div>
+                <div class="text-muted" style="font-size: 0.85rem;">{{ da.delivery_address }} ({{ order.delivery_locality }}, Siliguri)</div>
+                {% if da.delivery_instructions %}
+                <div class="p-2 bg-light rounded border mt-1" style="font-size: 0.8rem;">
+                  <i class="bi bi-info-circle text-primary"></i> <strong>Instructions:</strong> {{ da.delivery_instructions }}
+                </div>
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Medicines & Actions -->
+            <div class="col-lg-5 border-start-lg">
+              <div class="bg-light p-3 rounded border mb-3">
+                <div class="fw-bold text-dark mb-2" style="font-size: 0.88rem;">Package Contents ({{ order.items|length }} items)</div>
+                <ul class="list-unstyled mb-0" style="font-size: 0.82rem;">
+                  {% for item in order.items %}
+                  <li class="d-flex justify-content-between py-1 border-bottom border-light">
+                    <span>{{ item.quantity }}x {{ item.product_name }}</span>
+                    <span class="text-muted">₹{{ "%.2f"|format(item.total_price) }}</span>
+                  </li>
+                  {% endfor %}
+                  <li class="d-flex justify-content-between pt-2 fw-bold text-dark">
+                    <span>Total Amount to Collect:</span>
+                    <span>₹{{ "%.2f"|format(order.total_amount) }} ({{ order.payment_status }})</span>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Status Action Buttons -->
+              <div class="d-grid gap-2">
+                {% if da.status == 'ASSIGNED' %}
+                <button class="btn btn-outline-teal" onclick="updateDelivery({{ da.id }}, 'ARRIVED_AT_PHARMACY')">
+                  <i class="bi bi-geo-alt"></i> Arrived at Pharmacy
+                </button>
+                <button class="btn btn-primary-teal" onclick="updateDelivery({{ da.id }}, 'PICKED_UP')">
+                  <i class="bi bi-box-arrow-up"></i> Confirm Package Picked Up
+                </button>
+                {% elif da.status == 'ARRIVED_AT_PHARMACY' %}
+                <button class="btn btn-primary-teal" onclick="updateDelivery({{ da.id }}, 'PICKED_UP')">
+                  <i class="bi bi-box-arrow-up"></i> Confirm Package Picked Up
+                </button>
+                {% elif da.status == 'PICKED_UP' %}
+                <button class="btn btn-info text-white" onclick="updateDelivery({{ da.id }}, 'OUT_FOR_DELIVERY')">
+                  <i class="bi bi-bicycle"></i> Out for Delivery
+                </button>
+                <button class="btn btn-success" onclick="openPodModal({{ da.id }}, '{{ order.customer_name }}')">
+                  <i class="bi bi-check-circle"></i> Complete Delivery
+                </button>
+                {% elif da.status == 'OUT_FOR_DELIVERY' %}
+                <button class="btn btn-success" onclick="openPodModal({{ da.id }}, '{{ order.customer_name }}')">
+                  <i class="bi bi-check-circle"></i> Complete Delivery (POD)
+                </button>
+                {% else %}
+                <div class="alert alert-success py-2 text-center mb-0" style="font-size: 0.85rem;">
+                  <i class="bi bi-check-circle-fill"></i> Delivered at {{ da.delivered_at.strftime('%I:%M %p') if da.delivered_at else 'Completed' }}
+                  {% if da.proof_of_delivery %}
+                  <div class="text-muted mt-1" style="font-size: 0.78rem;">Proof: {{ da.proof_of_delivery }}</div>
+                  {% endif %}
+                </div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+      <div class="text-center py-5 bg-white rounded border">
+        <i class="bi bi-bicycle fs-1 text-muted"></i>
+        <h5 class="mt-2 text-dark">No Deliveries Assigned</h5>
+        <p class="text-muted" style="font-size: 0.9rem;">New orders placed in Siliguri will appear here for fulfilment.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Proof of Delivery Modal -->
+<div class="modal fade" id="podModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Confirm Delivery Completion</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="modalDaId">
+        <p style="font-size: 0.9rem;">Confirm that medicine package has been handed over safely to the recipient.</p>
+        <div class="mb-3">
+          <label class="form-label fw-bold">Proof of Delivery Note / Recipient Signature</label>
+          <input type="text" class="form-control" id="modalPodText" placeholder="e.g., Handed over in person to Arun Kumar at Sevoke Road">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-success" onclick="submitPod()">Confirm &amp; Complete Delivery</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function updateDelivery(daId, status, pod = '') {
+    fetch(`/api/delivery/${daId}/update-status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+      },
+      body: JSON.stringify({ status: status, proof_of_delivery: pod })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        showToast(data.message, 'success');
+        setTimeout(() => location.reload(), 600);
+      } else {
+        showToast(data.message || 'Update failed', 'danger');
+      }
+    });
+  }
+
+  function openPodModal(daId, customerName) {
+    document.getElementById('modalDaId').value = daId;
+    document.getElementById('modalPodText').value = `Handed over directly to ${customerName} in Siliguri`;
+    new bootstrap.Modal(document.getElementById('podModal')).show();
+  }
+
+  function submitPod() {
+    const daId = document.getElementById('modalDaId').value;
+    const pod = document.getElementById('modalPodText').value;
+    updateDelivery(daId, 'DELIVERED', pod);
+  }
+</script>
+{% endblock %}

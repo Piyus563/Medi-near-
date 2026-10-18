@@ -1,0 +1,263 @@
+{% extends 'base.html' %}
+
+{% block title %}Checkout &amp; Order Placement — MediNear AI Siliguri{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <div class="mb-4">
+    <h1 class="h3 fw-bold mb-1">Checkout &amp; Order Confirmation</h1>
+    <p class="text-muted small mb-0">Complete your delivery address and payment verification.</p>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Checkout Form Wizard -->
+    <div class="col-lg-8">
+      <form id="checkoutForm">
+        <!-- 1. Delivery Address Card -->
+        <div class="card border shadow-sm rounded-4 p-4 mb-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h5 fw-bold mb-0 d-flex align-items-center gap-2">
+              <span class="badge bg-primary rounded-circle" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">1</span>
+              Delivery Address in Siliguri
+            </h2>
+          </div>
+
+          {% if addresses %}
+            <div class="row g-3 mb-3">
+              {% for addr in addresses %}
+                <div class="col-md-6">
+                  <div class="border rounded-3 p-3 address-card position-relative {% if addr.is_default or loop.first %}border-primary bg-primary-subtle bg-opacity-10{% endif %}" style="cursor: pointer;" onclick="selectAddress(this, '{{ addr.street_address }}', '{{ addr.locality }}', '{{ addr.pincode }}', '{{ addr.recipient_name }}', '{{ addr.recipient_phone }}')">
+                    <div class="d-flex justify-content-between">
+                      <span class="badge bg-light text-dark border">{{ addr.label }}</span>
+                      {% if addr.is_default %}<span class="badge bg-success-subtle text-success">Default</span>{% endif %}
+                    </div>
+                    <div class="fw-bold mt-2">{{ addr.recipient_name }}</div>
+                    <div class="text-muted small">{{ addr.recipient_phone }}</div>
+                    <div class="small mt-1 text-secondary">{{ addr.street_address }}, {{ addr.locality }}, Siliguri - {{ addr.pincode }}</div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          <div class="bg-light p-3 rounded-3 border">
+            <h3 class="h6 fw-bold mb-2">Recipient &amp; Delivery Details</h3>
+            <div class="row g-2">
+              <div class="col-md-6">
+                <label class="form-label small">Recipient Full Name *</label>
+                <input type="text" id="recipientName" class="form-control form-control-sm" value="{{ current_user.name }}" required>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label small">Contact Mobile Number *</label>
+                <input type="tel" id="recipientPhone" class="form-control form-control-sm" value="{{ current_user.phone }}" required>
+              </div>
+              <div class="col-md-8">
+                <label class="form-label small">Street Address / Flat / Landmark *</label>
+                <input type="text" id="streetAddress" class="form-control form-control-sm" placeholder="e.g. Flat 302, Green Valley Apartments, Near Panitanki More" value="{% if addresses %}{{ addresses[0].street_address }}{% else %}Sevoke Road, Siliguri{% endif %}" required>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label small">Siliguri Locality *</label>
+                <select id="localitySelect" class="form-select form-select-sm">
+                  {% for loc in siliguri_localities %}
+                    <option value="{{ loc.name }}" {% if loop.first %}selected{% endif %}>{{ loc.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Prescription Attachment (If Required) -->
+        {% if cart.requires_prescription %}
+          <div class="card border border-warning shadow-sm rounded-4 p-4 mb-4">
+            <h2 class="h5 fw-bold mb-1 d-flex align-items-center gap-2 text-warning-emphasis">
+              <span class="badge bg-warning text-dark rounded-circle" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">2</span>
+              Prescription Verification Required
+            </h2>
+            <p class="text-muted small mb-3">Your cart contains prescription-only scheduled medicines. Please select an existing approved prescription or upload a new doctor's prescription.</p>
+
+            {% if prescriptions %}
+              <div class="mb-3">
+                <label class="form-label fw-semibold small">Choose from your uploaded prescriptions:</label>
+                <select id="prescriptionSelect" class="form-select">
+                  <option value="">-- Select a Prescription --</option>
+                  {% for rx in prescriptions %}
+                    <option value="{{ rx.id }}" {% if loop.first %}selected{% endif %}>
+                      {{ rx.prescription_code }} &bull; {{ rx.patient_name }} ({{ rx.status }}) - {{ rx.uploaded_at.strftime('%d %b %Y') }}
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+
+            <div class="border rounded-3 p-3 bg-light text-center">
+              <div class="small fw-semibold mb-2">Need to upload a new prescription?</div>
+              <a href="{{ url_for('prescriptions_view') }}" target="_blank" class="btn btn-outline-teal btn-sm">
+                <i class="bi bi-cloud-arrow-up"></i> Upload New Prescription Document
+              </a>
+              <div class="text-muted" style="font-size: 0.75rem; margin-top: 0.35rem;">Accepts JPG, PNG, or PDF up to 5MB.</div>
+            </div>
+          </div>
+        {% endif %}
+
+        <!-- 3. Payment Method Card -->
+        <div class="card border shadow-sm rounded-4 p-4 mb-4">
+          <h2 class="h5 fw-bold mb-3 d-flex align-items-center gap-2">
+            <span class="badge bg-primary rounded-circle" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">{% if cart.requires_prescription %}3{% else %}2{% endif %}</span>
+            Payment Mode (Simulated for Prototype)
+          </h2>
+
+          <div class="d-flex flex-column gap-2">
+            <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between bg-light">
+              <div>
+                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payUpi" value="SIMULATED_UPI" checked>
+                <label class="form-check-label fw-bold" for="payUpi">
+                  <i class="bi bi-phone text-success"></i> Simulated UPI / QR (Google Pay, PhonePe, Paytm)
+                </label>
+                <div class="text-muted small ps-4">Instant payment test simulation for Siliguri quick-commerce.</div>
+              </div>
+              <span class="badge bg-success-subtle text-success">Recommended</span>
+            </div>
+
+            <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payCod" value="CASH_ON_DELIVERY">
+                <label class="form-check-label fw-bold" for="payCod">
+                  <i class="bi bi-cash-stack text-warning"></i> Cash on Delivery (COD)
+                </label>
+                <div class="text-muted small ps-4">Pay rider in cash or UPI at the time of doorstep delivery.</div>
+              </div>
+              <span class="badge bg-light text-dark border">Available</span>
+            </div>
+
+            <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payCard" value="SIMULATED_CARD">
+                <label class="form-check-label fw-bold" for="payCard">
+                  <i class="bi bi-credit-card text-primary"></i> Credit / Debit Card (Simulated)
+                </label>
+                <div class="text-muted small ps-4">Safe mock card transaction with instant confirmation.</div>
+              </div>
+              <span class="badge bg-light text-dark border">Mock Mode</span>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary-teal btn-lg w-100 fw-bold py-3 shadow-sm d-flex align-items-center justify-content-center gap-2" id="placeOrderBtn">
+          <i class="bi bi-shield-check"></i> Place Order &bull; ₹{{ "%.2f"|format(total_amount) }}
+        </button>
+      </form>
+    </div>
+
+    <!-- Right Column: Order Items & Fulfilment Breakdown -->
+    <div class="col-lg-4">
+      <div class="card border shadow-sm rounded-4 p-4 sticky-top" style="top: 80px;">
+        <h2 class="h5 fw-bold mb-3">Fulfilment Breakdown</h2>
+
+        {% for p_id, p_data in pharmacy_groups.items() %}
+          <div class="border rounded-3 p-2 mb-3 bg-light">
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <i class="bi bi-shop text-primary"></i>
+              <div>
+                <div class="fw-bold small text-dark">{{ p_data.pharmacy.name }}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">{{ p_data.pharmacy.locality }}, Siliguri</div>
+              </div>
+            </div>
+            <ul class="list-unstyled mb-0" style="font-size: 0.82rem;">
+              {% for item in p_data.items %}
+                <li class="d-flex justify-content-between py-1 border-top border-secondary border-opacity-10">
+                  <span class="text-truncate" style="max-width: 170px;">{{ item.quantity }}x {{ item.product.name }}</span>
+                  <span class="fw-semibold">₹{{ "%.2f"|format(item.total_price) }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+
+        <div class="border-top pt-3">
+          <div class="d-flex justify-content-between mb-1 small text-secondary">
+            <span>Subtotal:</span>
+            <span>₹{{ "%.2f"|format(subtotal) }}</span>
+          </div>
+          <div class="d-flex justify-content-between mb-1 small text-secondary">
+            <span>GST (5%):</span>
+            <span>₹{{ "%.2f"|format(tax_amount) }}</span>
+          </div>
+          <div class="d-flex justify-content-between mb-2 small text-secondary">
+            <span>Delivery:</span>
+            {% if delivery_fee == 0 %}
+              <span class="text-success fw-bold">FREE</span>
+            {% else %}
+              <span>₹{{ "%.2f"|format(delivery_fee) }}</span>
+            {% endif %}
+          </div>
+          <div class="border-top pt-2 d-flex justify-content-between align-items-baseline mb-0">
+            <span class="fw-bold">Total Payable:</span>
+            <span class="fs-5 fw-extrabold text-primary">₹{{ "%.2f"|format(total_amount) }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function selectAddress(card, street, locality, pincode, name, phone) {
+    document.querySelectorAll('.address-card').forEach(c => {
+      c.classList.remove('border-primary', 'bg-primary-subtle', 'bg-opacity-10');
+    });
+    card.classList.add('border-primary', 'bg-primary-subtle', 'bg-opacity-10');
+    document.getElementById('streetAddress').value = street;
+    document.getElementById('recipientName').value = name;
+    document.getElementById('recipientPhone').value = phone;
+    const locSelect = document.getElementById('localitySelect');
+    if (locSelect) {
+      locSelect.value = locality;
+    }
+  }
+
+  document.getElementById('checkoutForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const btn = document.getElementById('placeOrderBtn');
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Processing Order...';
+    btn.disabled = true;
+
+    const payload = {
+      recipient_name: document.getElementById('recipientName').value,
+      recipient_phone: document.getElementById('recipientPhone').value,
+      delivery_address: document.getElementById('streetAddress').value,
+      locality: document.getElementById('localitySelect').value,
+      payment_method: document.querySelector('input[name="paymentMethod"]:checked').value,
+      prescription_id: document.getElementById('prescriptionSelect') ? document.getElementById('prescriptionSelect').value : null
+    };
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+
+    try {
+      const res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        window.location.href = data.redirect_url;
+      } else {
+        btn.innerHTML = '<i class="bi bi-shield-check"></i> Place Order';
+        btn.disabled = false;
+        alert(data.message || 'Error creating order.');
+      }
+    } catch (err) {
+      btn.innerHTML = '<i class="bi bi-shield-check"></i> Place Order';
+      btn.disabled = false;
+      alert('Network error while processing order.');
+      console.error(err);
+    }
+  });
+</script>
+{% endblock %}

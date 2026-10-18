@@ -1,203 +1,312 @@
 {% extends 'base.html' %}
 
-{% block title %}MediNear AI — Your Healthcare, Closer Than Ever{% endblock %}
+{% block title %}MediNear AI — Find Trusted Healthcare Near You in Siliguri{% endblock %}
+
+{% block extra_css %}
+<style>
+  .hero-location-bar {
+    background-color: #FFFFFF;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
+    padding: 1.25rem;
+  }
+  .category-pill-card {
+    background-color: #FFFFFF;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 1rem;
+    text-align: center;
+    transition: var(--transition);
+    display: block;
+    text-decoration: none;
+    color: var(--text-primary);
+    height: 100%;
+  }
+  .category-pill-card:hover {
+    border-color: var(--primary);
+    box-shadow: var(--shadow-hover);
+    transform: translateY(-3px);
+    color: var(--primary);
+  }
+  .category-pill-card .icon-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.35rem;
+    margin-bottom: 0.65rem;
+  }
+  .badge-sample-data {
+    background-color: #F1F5F9;
+    color: #475569;
+    border: 1px solid #CBD5E1;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .map-filter-btn {
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.35rem 0.85rem;
+    border-radius: var(--radius-pill);
+  }
+  .map-filter-btn.active {
+    background-color: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+  }
+</style>
+{% endblock %}
 
 {% block content %}
 <!-- ===================================================================
-     Hero Section
+     Hero Section — Siliguri Location-Aware Healthcare Discovery
      =================================================================== -->
-<section class="hero-section text-center">
+<section class="hero-section text-center py-5">
   <div class="container">
-    <div class="hero-badge">
-      <i class="bi bi-stars"></i> Smart AI-Assisted Healthcare Discovery
+    <!-- Regional Context Badge -->
+    <div class="hero-badge mb-3">
+      <i class="bi bi-geo-alt-fill text-danger"></i> Siliguri, West Bengal &bull; Location-Aware Healthcare
     </div>
 
-    <h1 class="hero-title">
-      Your Healthcare, <br class="d-none d-sm-inline">
-      <span class="highlight-teal">Closer Than Ever.</span>
+    <!-- Mandatory Exact Heading & Subtitle -->
+    <h1 class="hero-title mb-2">
+      Find Trusted Healthcare Near You
     </h1>
 
-    <p class="hero-subtitle">
-      Discover nearby verified doctors, 24/7 emergency hospitals, clinics and pharmacies in one unified platform — powered by intelligent specialty matching.
+    <p class="hero-subtitle mb-4">
+      Discover doctors, hospitals and pharmacies in Siliguri.
     </p>
 
-    <!-- Main Search Card -->
-    <div class="main-search-card text-start">
+    <!-- Main Search & Location Selector Card -->
+    <div class="main-search-card text-start mx-auto shadow-lg" style="max-width: 1080px;">
       <form action="{{ url_for('doctors') }}" method="GET" id="heroSearchForm">
+        <!-- Hidden Coordinate Inputs for Location Awareness -->
+        <input type="hidden" name="lat" id="heroLat" value="{{ user_lat or '' }}">
+        <input type="hidden" name="lng" id="heroLng" value="{{ user_lng or '' }}">
+        <input type="hidden" name="city" value="Siliguri">
+
         <div class="row g-2 align-items-center">
-          <!-- Specialty / Provider Keyword Input -->
-          <div class="col-lg-5 col-md-6">
-            <label class="form-label visually-hidden" for="doctorSearchInput">Doctor or Specialty</label>
+          <!-- 1. Search Field: Specialty, Doctor, or Service -->
+          <div class="col-lg-4 col-md-12">
+            <label class="form-label visually-hidden" for="doctorSearchInput">Specialty or Service</label>
             <div class="search-input-group">
               <i class="bi bi-search icon"></i>
-              <input type="text" class="form-control" id="doctorSearchInput" name="q" placeholder="Doctor, specialty, or condition (e.g. Cardiologist)">
+              <input type="text" class="form-control" id="doctorSearchInput" name="q" placeholder="Specialty, doctor, or condition (e.g. Cardiologist)">
             </div>
           </div>
 
-          <!-- City / Location Input with Geolocation helper -->
+          <!-- 2. Locality Selector: Editable with Siliguri Suggestions -->
           <div class="col-lg-4 col-md-6">
-            <label class="form-label visually-hidden" for="searchLocationInput">City or Area</label>
+            <label class="form-label visually-hidden" for="heroLocalityInput">Siliguri Locality</label>
             <div class="search-input-group">
               <i class="bi bi-geo-alt icon"></i>
-              <input type="text" class="form-control pe-5" id="searchLocationInput" name="city" placeholder="City or locality (e.g. Delhi NCR)">
-              <button type="button" class="btn-locate-me position-absolute end-0 me-2" data-target-input="searchLocationInput" title="Detect your location">
-                <i class="bi bi-crosshair"></i> Auto
-              </button>
+              <input list="siliguriLocalitiesList" type="text" class="form-control" id="heroLocalityInput" name="locality" placeholder="Locality (e.g. Sevoke Road)" value="{{ selected_locality or 'Sevoke Road' }}" autocomplete="off">
+              <datalist id="siliguriLocalitiesList">
+                {% for loc in siliguri_localities %}
+                <option value="{{ loc.name }}">{{ loc.name }} ({{ loc.desc }})</option>
+                {% endfor %}
+              </datalist>
             </div>
           </div>
 
-          <!-- Submit Button -->
-          <div class="col-lg-3 col-md-12">
+          <!-- 3. Search Radius Selector: 2 km, 5 km, 10 km, 20 km -->
+          <div class="col-lg-2 col-md-3 col-6">
+            <label class="form-label visually-hidden" for="heroRadiusSelect">Search Radius</label>
+            <div class="search-input-group">
+              <i class="bi bi-compass icon"></i>
+              <select class="form-select radius-selector" name="radius" id="heroRadiusSelect">
+                {% for r in radius_options %}
+                <option value="{{ r }}" {% if (selected_radius|int) == r %}selected{% elif not selected_radius and r == 10 %}selected{% endif %}>
+                  {{ r }} km radius
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <!-- 4. Submit Search Button -->
+          <div class="col-lg-2 col-md-3 col-6">
             <button type="submit" class="btn btn-primary-teal w-100 py-2 h-100" style="min-height: 52px;">
-              <i class="bi bi-arrow-right-circle"></i> Find Healthcare
+              <i class="bi bi-search"></i> Search
             </button>
           </div>
         </div>
+
+        <!-- Location Controls & Status Row -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-3 border-top border-light">
+          <!-- Location Actions -->
+          <div class="d-flex align-items-center flex-wrap gap-2">
+            <!-- Prominent Detect My Location Button -->
+            <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="heroDetectLocationBtn" title="Detect your coordinates via browser geolocation">
+              <i class="bi bi-crosshair"></i> Detect My Location
+            </button>
+
+            <!-- Change Location Button (Triggers Modal) -->
+            <button type="button" class="btn btn-light btn-sm border text-secondary" data-bs-toggle="modal" data-bs-target="#changeLocationModal">
+              <i class="bi bi-pencil-square text-primary"></i> Change Locality
+            </button>
+
+            <!-- Selected Context Display -->
+            <span class="text-muted small">
+              <i class="bi bi-geo"></i> Selected: <strong class="text-dark current-location-text">{{ selected_locality or 'Sevoke Road' }}, Siliguri</strong>
+            </span>
+          </div>
+
+          <!-- Disclaimer / Info Note -->
+          <div class="text-muted small">
+            <i class="bi bi-shield-check text-success"></i> Default City: <strong>Siliguri, WB</strong> (Permission requested only on click)
+          </div>
+        </div>
+
+        <!-- Dynamic Location Permission & Error Notification Alert -->
+        <div id="heroLocationStatusAlert" class="alert alert-warning border mt-3 py-2 px-3 d-none align-items-center justify-content-between" role="alert" style="font-size: 0.85rem;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-info-circle-fill fs-6" id="heroAlertIcon"></i>
+            <span id="heroLocationStatusMsg">Location status information will appear here.</span>
+          </div>
+          <button type="button" class="btn-close btn-close-sm" onclick="document.getElementById('heroLocationStatusAlert').classList.add('d-none')" aria-label="Close"></button>
+        </div>
       </form>
 
-      <!-- Quick Search Helper Tags -->
+      <!-- Quick Search Suggestions / Locality Quick Pills -->
       <div class="d-flex align-items-center flex-wrap gap-2 mt-3 pt-2 border-top border-light" style="font-size: 0.82rem;">
-        <span class="text-muted fw-semibold"><i class="bi bi-lightning-charge text-warning"></i> Popular:</span>
-        <a href="{{ url_for('doctors') }}?specialty=General+Physician" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1">General Physician</a>
-        <a href="{{ url_for('doctors') }}?specialty=Dentist" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1">Dentist</a>
-        <a href="{{ url_for('doctors') }}?specialty=Dermatologist" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1">Dermatologist</a>
-        <a href="{{ url_for('hospitals') }}" class="badge rounded-pill bg-danger-subtle text-danger text-decoration-none border px-2 py-1">24/7 ICU Hospitals</a>
-        <a href="{{ url_for('ai_assistant') }}" class="badge rounded-pill bg-info-subtle text-primary text-decoration-none border px-2 py-1"><i class="bi bi-stars"></i> Ask AI Assistant</a>
+        <span class="text-muted fw-semibold"><i class="bi bi-pin-map text-primary"></i> Popular Localities:</span>
+        <button type="button" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1 btn-quick-locality" data-locality="Sevoke Road">Sevoke Road</button>
+        <button type="button" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1 btn-quick-locality" data-locality="Hill Cart Road">Hill Cart Road</button>
+        <button type="button" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1 btn-quick-locality" data-locality="Matigara">Matigara</button>
+        <button type="button" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1 btn-quick-locality" data-locality="Pradhan Nagar">Pradhan Nagar</button>
+        <button type="button" class="badge rounded-pill bg-light text-dark text-decoration-none border px-2 py-1 btn-quick-locality" data-locality="Shiv Mandir">Shiv Mandir (NBMCH)</button>
+        <a href="{{ url_for('ai_assistant') }}" class="badge rounded-pill bg-info-subtle text-primary text-decoration-none border px-2 py-1 ms-auto">
+          <i class="bi bi-stars"></i> Ask AI Assistant
+        </a>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ===================================================================
-     Quick Category Section
+     Doctor, Hospital, Clinic and Pharmacy Category Cards
      =================================================================== -->
 <section class="py-5 bg-white border-bottom border-top">
   <div class="container">
     <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-2">
       <div>
-        <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Top Specialties</span>
-        <h2 class="h3 fw-bold mb-0">Browse Healthcare Categories</h2>
+        <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Healthcare Ecosystem</span>
+        <h2 class="h3 fw-bold mb-0">Browse Services in Siliguri</h2>
       </div>
-      <a href="{{ url_for('doctors') }}" class="text-primary fw-semibold" style="font-size: 0.9rem;">
-        Explore all specialties <i class="bi bi-arrow-right"></i>
-      </a>
+      <span class="text-muted small">Comprehensive care across all 10 Siliguri localities</span>
     </div>
 
-    <div class="row g-3">
-      <!-- 1. General Physician -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=General+Physician" class="category-card">
-          <div class="category-icon-wrap">
+    <!-- 4 Core Category Cards: Doctor, Hospital, Clinic, Pharmacy -->
+    <div class="row g-3 mb-4">
+      <!-- 1. Doctors -->
+      <div class="col-lg-3 col-sm-6">
+        <a href="{{ url_for('doctors') }}" class="category-pill-card">
+          <div class="icon-box bg-primary-subtle text-primary">
             <i class="fa-solid fa-user-doctor"></i>
           </div>
-          <div class="category-title">General Physician</div>
-          <div class="category-desc">Fever, flu, routine checkup</div>
+          <h3 class="h5 fw-bold mb-1">Doctors</h3>
+          <p class="text-muted small mb-0">Verified medical specialists, general physicians &amp; surgeons.</p>
         </a>
       </div>
 
-      <!-- 2. Dentist -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=Dentist" class="category-card">
-          <div class="category-icon-wrap">
-            <i class="fa-solid fa-tooth"></i>
+      <!-- 2. Hospitals -->
+      <div class="col-lg-3 col-sm-6">
+        <a href="{{ url_for('hospitals') }}" class="category-pill-card">
+          <div class="icon-box bg-danger-subtle text-danger">
+            <i class="fa-solid fa-hospital"></i>
           </div>
-          <div class="category-title">Dentist</div>
-          <div class="category-desc">Teeth, gums &amp; oral hygiene</div>
+          <h3 class="h5 fw-bold mb-1">Hospitals</h3>
+          <p class="text-muted small mb-0">24/7 emergency trauma centers, multi-specialty &amp; ICU facilities.</p>
         </a>
       </div>
 
-      <!-- 3. Dermatologist -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=Dermatologist" class="category-card">
-          <div class="category-icon-wrap">
-            <i class="fa-solid fa-hand-dots"></i>
+      <!-- 3. Clinics -->
+      <div class="col-lg-3 col-sm-6">
+        <a href="{{ url_for('doctors') }}?q=Clinic" class="category-pill-card">
+          <div class="icon-box bg-info-subtle text-info">
+            <i class="fa-solid fa-stethoscope"></i>
           </div>
-          <div class="category-title">Dermatologist</div>
-          <div class="category-desc">Skin allergies, acne, hair</div>
+          <h3 class="h5 fw-bold mb-1">Clinics</h3>
+          <p class="text-muted small mb-0">Outpatient polyclinics, dental care &amp; diagnostic consultation.</p>
         </a>
       </div>
 
-      <!-- 4. Cardiologist -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=Cardiologist" class="category-card">
-          <div class="category-icon-wrap">
-            <i class="fa-solid fa-heart-pulse"></i>
+      <!-- 4. Pharmacies -->
+      <div class="col-lg-3 col-sm-6">
+        <a href="{{ url_for('pharmacies') }}" class="category-pill-card">
+          <div class="icon-box bg-success-subtle text-success">
+            <i class="fa-solid fa-capsules"></i>
           </div>
-          <div class="category-title">Cardiologist</div>
-          <div class="category-desc">Heart health, BP, ECG</div>
+          <h3 class="h5 fw-bold mb-1">Pharmacies</h3>
+          <p class="text-muted small mb-0">Local chemists, stock updates &amp; 24x7 emergency medical dispensaries.</p>
         </a>
       </div>
+    </div>
 
-      <!-- 5. Eye Specialist -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=Eye+Specialist" class="category-card">
-          <div class="category-icon-wrap">
-            <i class="fa-solid fa-eye"></i>
-          </div>
-          <div class="category-title">Eye Specialist</div>
-          <div class="category-desc">Vision check, strain, cornea</div>
-        </a>
-      </div>
-
-      <!-- 6. Pediatrician -->
-      <div class="col-lg-2 col-md-4 col-6">
-        <a href="{{ url_for('doctors') }}?specialty=Pediatrician" class="category-card">
-          <div class="category-icon-wrap">
-            <i class="fa-solid fa-baby"></i>
-          </div>
-          <div class="category-title">Pediatrician</div>
-          <div class="category-desc">Child nutrition &amp; vaccines</div>
-        </a>
-      </div>
+    <!-- Popular Medical Specialties Strip -->
+    <div class="d-flex align-items-center flex-wrap gap-2 pt-3 border-top">
+      <span class="text-muted fw-semibold small me-2"><i class="bi bi-tag-fill text-teal"></i> Top Specialties:</span>
+      <a href="{{ url_for('doctors') }}?specialty=General+Physician" class="btn btn-sm btn-outline-secondary rounded-pill">General Physician</a>
+      <a href="{{ url_for('doctors') }}?specialty=Cardiologist" class="btn btn-sm btn-outline-secondary rounded-pill">Cardiologist</a>
+      <a href="{{ url_for('doctors') }}?specialty=Dermatologist" class="btn btn-sm btn-outline-secondary rounded-pill">Dermatologist</a>
+      <a href="{{ url_for('doctors') }}?specialty=Dentist" class="btn btn-sm btn-outline-secondary rounded-pill">Dentist</a>
+      <a href="{{ url_for('doctors') }}?specialty=Pediatrician" class="btn btn-sm btn-outline-secondary rounded-pill">Pediatrician</a>
+      <a href="{{ url_for('doctors') }}?specialty=Eye+Specialist" class="btn btn-sm btn-outline-secondary rounded-pill">Eye Specialist</a>
+      <a href="{{ url_for('doctors') }}?specialty=Orthopedic" class="btn btn-sm btn-outline-secondary rounded-pill">Orthopedic</a>
     </div>
   </div>
 </section>
 
 <!-- ===================================================================
-     How It Works Section
+     Interactive Healthcare Map of Siliguri (Leaflet.js + OpenStreetMap)
      =================================================================== -->
-<section class="py-5">
+<section class="py-5" id="interactiveMapSection">
   <div class="container">
-    <div class="text-center max-w-700 mx-auto mb-5">
-      <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Simple Process</span>
-      <h2 class="h3 fw-bold">How MediNear AI Works</h2>
-      <p class="text-muted">Fast, reliable access to healthcare providers in three intuitive steps.</p>
+    <div class="d-flex justify-content-between align-items-end mb-3 flex-wrap gap-2">
+      <div>
+        <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Geospatial Healthcare Network</span>
+        <h2 class="h3 fw-bold mb-1">Interactive Map of Siliguri Healthcare</h2>
+        <p class="text-muted small mb-0">Browse GPS-verified doctors, hospitals, clinics and pharmacies with direct OpenStreetMap turn-by-turn directions.</p>
+      </div>
+
+      <!-- Map Controls & Category Toggles -->
+      <div class="d-flex align-items-center flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-outline-teal map-filter-btn active" data-map-category="all">
+          <i class="bi bi-grid-fill"></i> All Facilities
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-primary map-filter-btn" data-map-category="doctors">
+          <i class="fa-solid fa-user-doctor"></i> Doctors
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger map-filter-btn" data-map-category="hospitals">
+          <i class="fa-solid fa-hospital"></i> Hospitals
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-success map-filter-btn" data-map-category="pharmacies">
+          <i class="fa-solid fa-capsules"></i> Pharmacies
+        </button>
+        <button type="button" class="btn btn-sm btn-primary-teal" id="btnCenterMapUser" title="Center map on your coordinates">
+          <i class="bi bi-crosshair"></i> Recenter
+        </button>
+      </div>
     </div>
 
-    <div class="row g-4">
-      <div class="col-md-4">
-        <div class="medinear-card p-4 h-100 text-center">
-          <div class="d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary rounded-circle mb-3" style="width: 60px; height: 60px; font-size: 1.5rem; font-weight: 800;">
-            1
-          </div>
-          <h4 class="h5 fw-bold mb-2">Search or Ask AI</h4>
-          <p class="text-muted" style="font-size: 0.9rem;">
-            Describe your symptoms to our AI Healthcare Assistant or search directly by specialty, doctor name, and locality.
-          </p>
+    <!-- Leaflet Map Container -->
+    <div class="card shadow-sm border overflow-hidden" style="border-radius: var(--radius-lg);">
+      <div id="homepageMap" style="height: 480px; width: 100%; background-color: #E2E8F0; z-index: 1;"></div>
+      <div class="card-footer bg-light py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+        <div class="text-muted">
+          <i class="bi bi-info-circle text-primary"></i> Click any pin to view address, calculated distance, and OpenStreetMap route.
         </div>
-      </div>
-
-      <div class="col-md-4">
-        <div class="medinear-card p-4 h-100 text-center">
-          <div class="d-inline-flex align-items-center justify-content-center bg-info-subtle text-primary rounded-circle mb-3" style="width: 60px; height: 60px; font-size: 1.5rem; font-weight: 800;">
-            2
-          </div>
-          <h4 class="h5 fw-bold mb-2">Compare &amp; Verify</h4>
-          <p class="text-muted" style="font-size: 0.9rem;">
-            Review verified medical credentials, real patient ratings, consultation charges, proximity distance, and availability.
-          </p>
-        </div>
-      </div>
-
-      <div class="col-md-4">
-        <div class="medinear-card p-4 h-100 text-center">
-          <div class="d-inline-flex align-items-center justify-content-center bg-success-subtle text-success rounded-circle mb-3" style="width: 60px; height: 60px; font-size: 1.5rem; font-weight: 800;">
-            3
-          </div>
-          <h4 class="h5 fw-bold mb-2">Book or Navigate</h4>
-          <p class="text-muted" style="font-size: 0.9rem;">
-            Request appointment time slots with one click or open turn-by-turn map directions directly to clinic and emergency centers.
-          </p>
+        <div>
+          <span class="badge-sample-data"><i class="bi bi-shield-check"></i> Siliguri Demonstration Records</span>
         </div>
       </div>
     </div>
@@ -205,17 +314,20 @@
 </section>
 
 <!-- ===================================================================
-     Featured Doctors Section
+     Nearby Healthcare Results — Featured Doctors in Siliguri
      =================================================================== -->
 <section class="py-5 bg-white border-top">
   <div class="container">
     <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-2">
       <div>
-        <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Top Specialists</span>
-        <h2 class="h3 fw-bold mb-0">Featured Verified Doctors</h2>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Nearby Providers</span>
+          <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Demonstration Records</span>
+        </div>
+        <h2 class="h3 fw-bold mb-0">Featured Doctors Near You</h2>
       </div>
       <a href="{{ url_for('doctors') }}" class="btn btn-outline-teal btn-sm">
-        View All Doctors <i class="bi bi-arrow-right"></i>
+        View All Doctors in Siliguri <i class="bi bi-arrow-right"></i>
       </a>
     </div>
 
@@ -233,9 +345,12 @@
             <div class="doctor-info-head">
               <div class="d-flex align-items-center justify-content-between">
                 <span class="badge-specialty">{{ doctor.specialty }}</span>
-                <button type="button" class="btn-favorite-heart" data-doctor-id="{{ doctor.id }}" data-doctor-name="{{ doctor.name }}" title="Save Doctor" aria-label="Save Doctor">
-                  <i class="bi bi-heart"></i>
-                </button>
+                <!-- Distance Badge Calculated via Haversine -->
+                {% if doctor_distances and doctor_distances.get(doctor.id) is not none %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ "%.1f"|format(doctor_distances[doctor.id]) }} km</span>
+                {% elif doctor.distance_km %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ doctor.distance_km }} km</span>
+                {% endif %}
               </div>
               <h3 class="doctor-name mt-1">
                 <a href="{{ url_for('doctor_details', doctor_id=doctor.id) }}" class="text-dark text-decoration-none">
@@ -251,17 +366,20 @@
             </div>
           </div>
 
-          {% if doctor.verification_status %}
-            <div class="mb-2">
-              <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified Medical Practitioner</span>
-            </div>
-          {% endif %}
+          <!-- Verification & Sample Data Badges -->
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            {% if doctor.verification_status %}
+              <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified Practitioner</span>
+            {% endif %}
+            <span class="badge-sample-data">Siliguri, WB</span>
+          </div>
 
+          <!-- Clinic & Locality Details -->
           <div class="doctor-clinic-box">
             <div class="clinic-name">{{ doctor.clinic_name }}</div>
             <div class="clinic-address">
               <i class="bi bi-geo-alt-fill text-primary"></i>
-              <span>{{ doctor.clinic_address }}, {{ doctor.city }}</span>
+              <span>{{ doctor.clinic_address }}, {{ doctor.locality }}, Siliguri</span>
             </div>
           </div>
 
@@ -270,6 +388,7 @@
             <span>{{ doctor.availability_info }}</span>
           </div>
 
+          <!-- Card Footer with Fee, Profile, Directions and Booking -->
           <div class="doctor-card-footer">
             <div class="consultation-fee-wrap">
               <span class="fee-label">Consultation</span>
@@ -280,6 +399,10 @@
               {% endif %}
             </div>
             <div class="d-flex gap-2">
+              <!-- Directions Link via OpenStreetMap -->
+              <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ doctor.latitude }}%2C{{ doctor.longitude }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm" title="Directions via OpenStreetMap">
+                <i class="bi bi-cursor-fill"></i> Route
+              </a>
               <a href="{{ url_for('doctor_details', doctor_id=doctor.id) }}" class="btn btn-outline-teal btn-sm">
                 Profile
               </a>
@@ -296,83 +419,140 @@
 </section>
 
 <!-- ===================================================================
-     Nearby Hospitals & Pharmacies Preview
+     Nearby Hospitals and Pharmacies in Siliguri
      =================================================================== -->
 <section class="py-5">
   <div class="container">
     <div class="row g-4 align-items-stretch">
-      <!-- 24/7 Hospitals Highlight -->
+      <!-- 1. Emergency Hospitals in Siliguri -->
       <div class="col-lg-6">
-        <div class="medinear-card p-4 h-100 d-flex flex-direction-column">
+        <div class="medinear-card p-4 h-100 d-flex flex-column">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div class="d-flex align-items-center gap-2">
               <div class="p-2 rounded-3 bg-danger-subtle text-danger fs-5">
                 <i class="bi bi-hospital"></i>
               </div>
-              <h3 class="h5 fw-bold mb-0">Emergency Hospitals</h3>
+              <div>
+                <h3 class="h5 fw-bold mb-0">Emergency Hospitals</h3>
+                <span class="badge-sample-data mt-1">Siliguri Verified</span>
+              </div>
             </div>
             <span class="badge-24x7"><i class="bi bi-shield-plus"></i> 24x7 Ready</span>
           </div>
-          <p class="text-muted" style="font-size: 0.9rem;">
-            Quickly locate trauma units, intensive care facilities, and multi-specialty medical centers with live contact information.
+
+          <p class="text-muted small">
+            Quickly locate trauma units, intensive care facilities, and tertiary healthcare centers in and around Siliguri with real emergency helplines.
           </p>
 
-          <div class="border rounded-3 p-3 mb-3 bg-light">
-            <div class="d-flex justify-content-between align-items-start">
-              <div>
-                <h6 class="fw-bold mb-1">Apollo Multi-Specialty Hospital</h6>
-                <div class="text-muted" style="font-size: 0.82rem;"><i class="bi bi-geo-alt"></i> Sarita Vihar, Delhi Mathura Road</div>
+          <!-- Top Hospital List Preview -->
+          <div class="d-flex flex-column gap-3 mb-3">
+            {% for hosp in hospitals[:2] %}
+            <div class="border rounded-3 p-3 bg-light">
+              <div class="d-flex justify-content-between align-items-start">
+                <div>
+                  <h6 class="fw-bold mb-1 text-dark">{{ hosp.name }}</h6>
+                  <div class="text-muted small">
+                    <i class="bi bi-geo-alt text-danger"></i> {{ hosp.address }}, {{ hosp.locality }}
+                  </div>
+                </div>
+                {% if hospital_distances and hospital_distances.get(hosp.id) is not none %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ "%.1f"|format(hospital_distances[hosp.id]) }} km</span>
+                {% else %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ hosp.distance_km }} km</span>
+                {% endif %}
               </div>
-              <span class="badge-distance"><i class="bi bi-pin-map"></i> 3.2 km</span>
+              <div class="emergency-contact-box mt-2 py-1 px-2">
+                <span class="text-danger fw-semibold small"><i class="bi bi-telephone-inbound-fill"></i> Emergency Helpline</span>
+                <a href="tel:{{ hosp.emergency_contact }}" class="emergency-contact-phone text-decoration-none">{{ hosp.emergency_contact }}</a>
+              </div>
+              <div class="d-flex justify-content-between align-items-center mt-2 pt-1">
+                <span class="badge bg-secondary-subtle text-secondary small">{{ hosp.beds_total }} Total Beds</span>
+                <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ hosp.latitude }}%2C{{ hosp.longitude }}" target="_blank" rel="noopener noreferrer" class="text-primary small fw-semibold text-decoration-none">
+                  <i class="bi bi-cursor-fill"></i> Get Directions &rarr;
+                </a>
+              </div>
             </div>
-            <div class="emergency-contact-box mt-2 py-1 px-2">
-              <span class="text-danger fw-semibold" style="font-size: 0.8rem;"><i class="bi bi-telephone-inbound-fill"></i> 24/7 Emergency Line</span>
-              <a href="tel:01126925858" class="emergency-contact-phone text-decoration-none">+91 11 2692 5858</a>
-            </div>
+            {% endfor %}
           </div>
 
           <div class="mt-auto pt-2">
             <a href="{{ url_for('hospitals') }}" class="btn btn-outline-teal w-100">
-              <i class="bi bi-map"></i> View All Nearby Hospitals &amp; Map
+              <i class="bi bi-hospital"></i> View All Siliguri Hospitals &amp; Map
             </a>
           </div>
         </div>
       </div>
 
-      <!-- Verified Pharmacies Highlight -->
+      <!-- 2. Siliguri Pharmacies & Chemists Highlight -->
       <div class="col-lg-6">
-        <div class="medinear-card p-4 h-100 d-flex flex-direction-column">
+        <div class="medinear-card p-4 h-100 d-flex flex-column">
           <div class="d-flex justify-content-between align-items-center mb-3">
             <div class="d-flex align-items-center gap-2">
               <div class="p-2 rounded-3 bg-success-subtle text-success fs-5">
                 <i class="bi bi-capsule"></i>
               </div>
-              <h3 class="h5 fw-bold mb-0">Local Pharmacies &amp; Chemist</h3>
+              <div>
+                <h3 class="h5 fw-bold mb-0">Siliguri Pharmacies</h3>
+                <span class="badge-sample-data mt-1">Stock Verified</span>
+              </div>
             </div>
-            <span class="badge-verified"><i class="bi bi-check-circle"></i> Stock Verified</span>
+            <span class="badge-verified"><i class="bi bi-check-circle"></i> Inventory Tracked</span>
           </div>
-          <p class="text-muted" style="font-size: 0.9rem;">
-            Check verified medicine availability and stock updates before traveling to avoid out-of-stock disappointments.
+
+          <p class="text-muted small">
+            Check reported medicine availability and recent update timestamps before visiting pharmacies in Siliguri localities.
           </p>
 
-          <div class="border rounded-3 p-3 mb-3 bg-light">
-            <div class="d-flex justify-content-between align-items-start">
-              <div>
-                <h6 class="fw-bold mb-1">MedPlus 24x7 Pharmacy</h6>
-                <div class="text-muted" style="font-size: 0.82rem;"><i class="bi bi-geo-alt"></i> Sector 18 Market, Delhi NCR</div>
+          <!-- Top Pharmacy List Preview -->
+          <div class="d-flex flex-column gap-3 mb-3">
+            {% for pharm in pharmacies[:2] %}
+            <div class="border rounded-3 p-3 bg-light">
+              <div class="d-flex justify-content-between align-items-start">
+                <div>
+                  <h6 class="fw-bold mb-1 text-dark">{{ pharm.name }}</h6>
+                  <div class="text-muted small">
+                    <i class="bi bi-geo-alt text-success"></i> {{ pharm.address }}, {{ pharm.locality }}
+                  </div>
+                </div>
+                {% if pharmacy_distances and pharmacy_distances.get(pharm.id) is not none %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ "%.1f"|format(pharmacy_distances[pharm.id]) }} km</span>
+                {% else %}
+                  <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ pharm.distance_km }} km</span>
+                {% endif %}
               </div>
-              <span class="badge-distance"><i class="bi bi-pin-map"></i> 0.8 km</span>
+
+              <!-- Real stock availability items with timestamps -->
+              <div class="d-flex gap-2 flex-wrap mt-2">
+                {% if pharm.stock_sample %}
+                  {% for med_name, status in pharm.stock_sample.items() %}
+                    {% if loop.index <= 3 %}
+                      {% if status == 'In Stock' %}
+                        <span class="badge-stock-in small"><i class="bi bi-check2"></i> {{ med_name }}</span>
+                      {% elif status == 'Limited Stock' %}
+                        <span class="badge-stock-limited small"><i class="bi bi-clock-history"></i> {{ med_name }}</span>
+                      {% else %}
+                        <span class="badge-stock-out small"><i class="bi bi-x-circle"></i> {{ med_name }}</span>
+                      {% endif %}
+                    {% endif %}
+                  {% endfor %}
+                {% else %}
+                  <span class="text-muted small fst-italic">Contact pharmacy to confirm availability.</span>
+                {% endif %}
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top border-light text-muted small">
+                <span><i class="bi bi-clock"></i> Stock updated: {{ pharm.last_updated_stock or 'Recently' }}</span>
+                <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ pharm.latitude }}%2C{{ pharm.longitude }}" target="_blank" rel="noopener noreferrer" class="text-primary fw-semibold text-decoration-none">
+                  <i class="bi bi-cursor-fill"></i> Route &rarr;
+                </a>
+              </div>
             </div>
-            <div class="d-flex gap-2 flex-wrap mt-2">
-              <span class="badge-stock-in"><i class="bi bi-check2"></i> Paracetamol (In Stock)</span>
-              <span class="badge-stock-in"><i class="bi bi-check2"></i> Amoxicillin (In Stock)</span>
-              <span class="badge-stock-limited"><i class="bi bi-clock-history"></i> Azithromycin (Updated 1h ago)</span>
-            </div>
+            {% endfor %}
           </div>
 
           <div class="mt-auto pt-2">
             <a href="{{ url_for('pharmacies') }}" class="btn btn-outline-teal w-100">
-              <i class="bi bi-capsule-pill"></i> Search Medicines &amp; Pharmacies
+              <i class="bi bi-capsule-pill"></i> Search All Pharmacies &amp; Stock
             </a>
           </div>
         </div>
@@ -382,62 +562,67 @@
 </section>
 
 <!-- ===================================================================
-     Benefits / Why MediNear AI Section
+     AI Healthcare Assistant Section
      =================================================================== -->
-<section class="py-5 bg-white border-top">
+<section class="py-5 bg-white border-top border-bottom">
   <div class="container">
-    <div class="text-center max-w-700 mx-auto mb-5">
-      <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Why MediNear AI</span>
-      <h2 class="h3 fw-bold">Built for Trust, Speed &amp; Accuracy</h2>
-      <p class="text-muted">A modern healthcare directory engineered for patients, clinics, and emergency needs.</p>
-    </div>
+    <div class="row align-items-center g-4">
+      <div class="col-lg-7">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge bg-primary text-white px-2 py-1"><i class="bi bi-stars"></i> Intelligent Triaging</span>
+          <span class="badge-sample-data">Siliguri Focus</span>
+        </div>
+        <h2 class="h2 fw-bold mb-3">AI Healthcare Assistant</h2>
+        <p class="text-muted mb-4">
+          Unsure which medical specialty you need in Siliguri? Describe your symptoms in plain language — like <em>"Find a dermatologist near me"</em> or <em>"Chest discomfort and dizziness"</em> — to receive structured clinical guidance and nearest verified providers.
+        </p>
 
-    <div class="row g-4">
-      <div class="col-md-3 col-sm-6">
-        <div class="p-3 text-center">
-          <div class="category-icon-wrap mb-3 text-primary bg-primary-subtle">
-            <i class="bi bi-shield-fill-check"></i>
-          </div>
-          <h5 class="fw-bold h6">100% Verified Providers</h5>
-          <p class="text-muted" style="font-size: 0.85rem;">
-            Only doctors with registered state and national medical council records are assigned verified status.
-          </p>
+        <!-- Prompt suggestions -->
+        <div class="d-flex flex-wrap gap-2 mb-4">
+          <a href="{{ url_for('ai_assistant') }}?prompt=Find+a+dermatologist+near+me" class="prompt-chip text-decoration-none">
+            <i class="bi bi-chat-dots-fill text-primary"></i> "Find a dermatologist near me"
+          </a>
+          <a href="{{ url_for('ai_assistant') }}?prompt=Emergency+hospital+near+Matigara" class="prompt-chip text-decoration-none">
+            <i class="bi bi-hospital-fill text-danger"></i> "Emergency hospital near Matigara"
+          </a>
+          <a href="{{ url_for('ai_assistant') }}?prompt=Child+doctor+near+Sevoke+Road" class="prompt-chip text-decoration-none">
+            <i class="bi bi-heart-pulse-fill text-info"></i> "Child doctor near Sevoke Road"
+          </a>
+          <a href="{{ url_for('ai_assistant') }}?prompt=24x7+pharmacy+in+Siliguri" class="prompt-chip text-decoration-none">
+            <i class="bi bi-capsule text-success"></i> "24x7 pharmacy in Siliguri"
+          </a>
+        </div>
+
+        <div class="d-flex gap-3 align-items-center">
+          <a href="{{ url_for('ai_assistant') }}" class="btn btn-primary-teal px-4 py-2">
+            <i class="bi bi-chat-square-text-fill"></i> Launch AI Assistant
+          </a>
+          <span class="text-muted small">
+            <i class="bi bi-shield-exclamation text-warning"></i> Informational navigation only. Does not diagnose.
+          </span>
         </div>
       </div>
 
-      <div class="col-md-3 col-sm-6">
-        <div class="p-3 text-center">
-          <div class="category-icon-wrap mb-3 text-info bg-info-subtle">
-            <i class="bi bi-cpu-fill"></i>
+      <div class="col-lg-5">
+        <div class="p-4 rounded-4 bg-light border shadow-sm">
+          <div class="d-flex align-items-center gap-2 mb-3">
+            <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
+              <i class="bi bi-robot"></i>
+            </div>
+            <div>
+              <h6 class="fw-bold mb-0">MediNear AI Triaging Engine</h6>
+              <span class="text-muted small">Location-Aware Provider Matching</span>
+            </div>
           </div>
-          <h5 class="fw-bold h6">AI Specialty Triaging</h5>
-          <p class="text-muted" style="font-size: 0.85rem;">
-            Unsure who to visit? Describe symptoms to receive guidance on whether you need a GP, ENT, or Cardiologist.
-          </p>
-        </div>
-      </div>
-
-      <div class="col-md-3 col-sm-6">
-        <div class="p-3 text-center">
-          <div class="category-icon-wrap mb-3 text-success bg-success-subtle">
-            <i class="bi bi-map-fill"></i>
+          <div class="p-3 bg-white rounded-3 border mb-3 small text-muted">
+            <div class="text-primary fw-semibold mb-1"><i class="bi bi-person-fill"></i> User Query:</div>
+            "Find a dermatologist near me in Siliguri"
           </div>
-          <h5 class="fw-bold h6">Precise Distance Maps</h5>
-          <p class="text-muted" style="font-size: 0.85rem;">
-            Leaflet and OpenStreetMap integration gives accurate radial distances and route previews to clinics.
-          </p>
-        </div>
-      </div>
-
-      <div class="col-md-3 col-sm-6">
-        <div class="p-3 text-center">
-          <div class="category-icon-wrap mb-3 text-warning bg-warning-subtle">
-            <i class="bi bi-wallet2"></i>
+          <div class="p-3 rounded-3 border small" style="background-color: var(--primary-light); border-color: rgba(8, 127, 140, 0.3) !important;">
+            <div class="text-teal fw-bold mb-1"><i class="bi bi-check-circle-fill text-success"></i> AI Recommendation:</div>
+            Specialty identified: <strong>Dermatologist</strong>.<br>
+            Nearest provider in Siliguri: <strong>Dr. Ritu Agarwal, MD</strong> at <em>Sevoke Skin Clinic (0.8 km)</em>.
           </div>
-          <h5 class="fw-bold h6">Zero Hidden Charges</h5>
-          <p class="text-muted" style="font-size: 0.85rem;">
-            Transparent consultation fees displayed directly where doctors have published verified rates.
-          </p>
         </div>
       </div>
     </div>
@@ -451,4 +636,273 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/appointments.js') }}"></script>
+<script>
+  /**
+   * Homepage Leaflet Map & Interactive Geolocation Engine
+   */
+  document.addEventListener('DOMContentLoaded', function() {
+    // 1. Data Injection from Flask
+    const mapMarkersData = {{ map_markers_json|safe }};
+    const siliguriCenter = [26.7271, 88.4312];
+
+    // 2. Initialize Leaflet Map
+    const mapContainer = document.getElementById('homepageMap');
+    if (!mapContainer) return;
+
+    const map = L.map('homepageMap', {
+      center: siliguriCenter,
+      zoom: 12,
+      scrollWheelZoom: false
+    });
+
+    // Add OpenStreetMap Tile Layer
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
+
+    // Marker Layers Group
+    const doctorMarkers = L.layerGroup();
+    const hospitalMarkers = L.layerGroup();
+    const pharmacyMarkers = L.layerGroup();
+    let userMarker = null;
+    let radiusCircle = null;
+
+    // Helper for Custom Pin Icons
+    function createCustomIcon(bgColor, iconClass) {
+      return L.divIcon({
+        className: 'custom-leaflet-marker',
+        html: `<div style="background-color: ${bgColor}; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; border: 2px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.3); font-size: 14px;">
+                 <i class="${iconClass}"></i>
+               </div>`,
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+        popupAnchor: [0, -17]
+      });
+    }
+
+    const doctorIcon = createCustomIcon('#087F8C', 'fa-solid fa-user-doctor');
+    const hospitalIcon = createCustomIcon('#EF4444', 'fa-solid fa-hospital');
+    const pharmacyIcon = createCustomIcon('#10B981', 'fa-solid fa-capsules');
+    const userLocationIcon = createCustomIcon('#2563EB', 'bi bi-person-fill');
+
+    // Populate Doctor Markers
+    if (mapMarkersData.doctors) {
+      mapMarkersData.doctors.forEach(doc => {
+        if (doc.latitude && doc.longitude) {
+          const marker = L.marker([doc.latitude, doc.longitude], { icon: doctorIcon });
+          const routeUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${siliguriCenter[0]}%2C${siliguriCenter[1]}%3B${doc.latitude}%2C${doc.longitude}`;
+          marker.bindPopup(`
+            <div class="custom-map-popup" style="min-width: 220px;">
+              <span class="badge bg-primary-subtle text-primary mb-1">${doc.specialty}</span>
+              <h6 class="fw-bold mb-1">${doc.name}</h6>
+              <div class="text-muted small mb-1"><i class="bi bi-geo-alt"></i> ${doc.clinic_name}, ${doc.locality}</div>
+              <div class="small fw-semibold text-secondary mb-2">Distance: ~${doc.distance_km || 1.0} km from center</div>
+              <div class="d-flex gap-2">
+                <a href="/doctor/${doc.id}" class="btn btn-primary btn-sm py-1 px-2 text-white">View Profile</a>
+                <a href="${routeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-secondary btn-sm py-1 px-2">Directions</a>
+              </div>
+            </div>
+          `);
+          doctorMarkers.addLayer(marker);
+        }
+      });
+    }
+
+    // Populate Hospital Markers
+    if (mapMarkersData.hospitals) {
+      mapMarkersData.hospitals.forEach(hosp => {
+        if (hosp.latitude && hosp.longitude) {
+          const marker = L.marker([hosp.latitude, hosp.longitude], { icon: hospitalIcon });
+          const routeUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${siliguriCenter[0]}%2C${siliguriCenter[1]}%3B${hosp.latitude}%2C${hosp.longitude}`;
+          marker.bindPopup(`
+            <div class="custom-map-popup" style="min-width: 230px;">
+              <span class="badge bg-danger-subtle text-danger mb-1">${hosp.emergency_24x7 ? '24/7 Trauma & Emergency' : 'Hospital'}</span>
+              <h6 class="fw-bold mb-1">${hosp.name}</h6>
+              <div class="text-muted small mb-1"><i class="bi bi-geo-alt"></i> ${hosp.address}, ${hosp.locality}</div>
+              <div class="small text-danger fw-bold mb-2"><i class="bi bi-telephone-fill"></i> ${hosp.emergency_contact}</div>
+              <a href="${routeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-danger btn-sm py-1 px-2 text-white w-100">
+                <i class="bi bi-cursor-fill"></i> Get Emergency Route
+              </a>
+            </div>
+          `);
+          hospitalMarkers.addLayer(marker);
+        }
+      });
+    }
+
+    // Populate Pharmacy Markers
+    if (mapMarkersData.pharmacies) {
+      mapMarkersData.pharmacies.forEach(pharm => {
+        if (pharm.latitude && pharm.longitude) {
+          const marker = L.marker([pharm.latitude, pharm.longitude], { icon: pharmacyIcon });
+          const routeUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${siliguriCenter[0]}%2C${siliguriCenter[1]}%3B${pharm.latitude}%2C${pharm.longitude}`;
+          marker.bindPopup(`
+            <div class="custom-map-popup" style="min-width: 220px;">
+              <span class="badge bg-success-subtle text-success mb-1">${pharm.is_24x7 ? '24x7 Pharmacy' : 'Pharmacy & Chemist'}</span>
+              <h6 class="fw-bold mb-1">${pharm.name}</h6>
+              <div class="text-muted small mb-1"><i class="bi bi-geo-alt"></i> ${pharm.address}, ${pharm.locality}</div>
+              <div class="small text-muted mb-2"><i class="bi bi-clock"></i> Stock updated: ${pharm.last_updated_stock || 'Recently'}</div>
+              <a href="${routeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm py-1 px-2 text-white w-100">
+                <i class="bi bi-cursor-fill"></i> Open Directions
+              </a>
+            </div>
+          `);
+          pharmacyMarkers.addLayer(marker);
+        }
+      });
+    }
+
+    // Add all layers initially
+    doctorMarkers.addTo(map);
+    hospitalMarkers.addTo(map);
+    pharmacyMarkers.addTo(map);
+
+    // Map Category Filter Controls
+    document.querySelectorAll('.map-filter-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('.map-filter-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        const cat = this.getAttribute('data-map-category');
+
+        map.removeLayer(doctorMarkers);
+        map.removeLayer(hospitalMarkers);
+        map.removeLayer(pharmacyMarkers);
+
+        if (cat === 'all') {
+          map.addLayer(doctorMarkers);
+          map.addLayer(hospitalMarkers);
+          map.addLayer(pharmacyMarkers);
+        } else if (cat === 'doctors') {
+          map.addLayer(doctorMarkers);
+        } else if (cat === 'hospitals') {
+          map.addLayer(hospitalMarkers);
+        } else if (cat === 'pharmacies') {
+          map.addLayer(pharmacyMarkers);
+        }
+      });
+    });
+
+    // Function to render user position on map
+    function renderUserPosition(loc) {
+      if (!loc || !loc.lat || !loc.lng) return;
+
+      if (userMarker) map.removeLayer(userMarker);
+      if (radiusCircle) map.removeLayer(radiusCircle);
+
+      userMarker = L.marker([loc.lat, loc.lng], { icon: userLocationIcon }).addTo(map);
+      userMarker.bindPopup(`
+        <div class="custom-map-popup">
+          <span class="badge bg-primary text-white">Your Location</span>
+          <h6 class="fw-bold mt-1">${loc.displayName || loc.locality}</h6>
+          <div class="text-muted small">Lat: ${loc.lat.toFixed(4)}, Lng: ${loc.lng.toFixed(4)}</div>
+        </div>
+      `).openPopup();
+
+      // Draw Radius Circle if specified
+      const radiusMeters = (loc.radius || 10) * 1000;
+      radiusCircle = L.circle([loc.lat, loc.lng], {
+        radius: radiusMeters,
+        color: '#087F8C',
+        fillColor: '#087F8C',
+        fillOpacity: 0.08,
+        weight: 1.5,
+        dashArray: '5, 5'
+      }).addTo(map);
+
+      map.flyTo([loc.lat, loc.lng], 13, { duration: 1.2 });
+    }
+
+    // Check existing stored location on page load
+    const initialLocation = window.MediNearLocation ? window.MediNearLocation.get() : null;
+    if (initialLocation && initialLocation.is_detected) {
+      renderUserPosition(initialLocation);
+    }
+
+    // Listen for global location changes
+    window.addEventListener('medinear:locationChanged', function(e) {
+      const loc = e.detail;
+      renderUserPosition(loc);
+
+      // Update hero inputs
+      const heroLat = document.getElementById('heroLat');
+      const heroLng = document.getElementById('heroLng');
+      const heroLoc = document.getElementById('heroLocalityInput');
+      if (heroLat) heroLat.value = loc.lat || '';
+      if (heroLng) heroLng.value = loc.lng || '';
+      if (heroLoc && loc.locality) heroLoc.value = loc.locality;
+    });
+
+    // Detect My Location Button Handler
+    const heroDetectBtn = document.getElementById('heroDetectLocationBtn');
+    const heroStatusAlert = document.getElementById('heroLocationStatusAlert');
+    const heroStatusMsg = document.getElementById('heroLocationStatusMsg');
+
+    if (heroDetectBtn) {
+      heroDetectBtn.addEventListener('click', function() {
+        if (!window.MediNearLocation) return;
+
+        window.MediNearLocation.detect(
+          (loc) => {
+            if (heroStatusAlert) {
+              heroStatusAlert.className = 'alert alert-success border mt-3 py-2 px-3 d-flex align-items-center justify-content-between';
+              heroStatusMsg.innerHTML = `<strong>Location verified!</strong> Detected: ${loc.displayName || loc.locality}. Map and search results updated.`;
+            }
+          },
+          (err) => {
+            if (heroStatusAlert) {
+              heroStatusAlert.className = 'alert alert-warning border mt-3 py-2 px-3 d-flex align-items-center justify-content-between';
+              if (err.code === 1) { // PERMISSION_DENIED
+                heroStatusMsg.innerHTML = `<strong>Permission Denied:</strong> Location access was not granted. Using <strong>Siliguri</strong> as default search city. You can enter your locality manually above.`;
+              } else if (err.code === 2) { // POSITION_UNAVAILABLE
+                heroStatusMsg.innerHTML = `<strong>Location Unavailable:</strong> GPS signal not found. You can manually choose your locality in Siliguri.`;
+              } else if (err.code === 3) { // TIMEOUT
+                heroStatusMsg.innerHTML = `<strong>Request Timed Out:</strong> Geolocation took too long. Please select your Siliguri locality manually.`;
+              } else {
+                heroStatusMsg.innerHTML = `Browser location could not be determined. Siliguri remains your active search center.`;
+              }
+            }
+          }
+        );
+      });
+    }
+
+    // Recenter Map Button
+    const btnCenter = document.getElementById('btnCenterMapUser');
+    if (btnCenter) {
+      btnCenter.addEventListener('click', function() {
+        const curLoc = window.MediNearLocation ? window.MediNearLocation.get() : null;
+        if (curLoc && curLoc.lat && curLoc.lng) {
+          map.flyTo([curLoc.lat, curLoc.lng], 13, { duration: 1 });
+        } else {
+          map.flyTo(siliguriCenter, 12, { duration: 1 });
+        }
+      });
+    }
+
+    // Quick Locality Pills Handler
+    document.querySelectorAll('.btn-quick-locality').forEach(btn => {
+      btn.addEventListener('click', function() {
+        const locName = this.getAttribute('data-locality');
+        if (locName) {
+          const locInput = document.getElementById('heroLocalityInput');
+          if (locInput) locInput.value = locName;
+          if (window.MediNearLocation) {
+            window.MediNearLocation.setLocalityByName(locName);
+          }
+        }
+      });
+    });
+
+    // Radius Selector Change Handler
+    const heroRadius = document.getElementById('heroRadiusSelect');
+    if (heroRadius) {
+      heroRadius.addEventListener('change', function() {
+        if (window.MediNearLocation) {
+          window.MediNearLocation.setRadius(this.value);
+        }
+      });
+    }
+  });
+</script>
 {% endblock %}

@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: medinear-ai
+    runtime: python
+    plan: free
+    region: singapore # Closest region to India / Siliguri
+    buildCommand: "./build.sh"
+    startCommand: "gunicorn app:app"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_DEBUG
+        value: "0"
+      - key: DEFAULT_CITY
+        value: Siliguri
+      - key: DEFAULT_STATE
+        value: "West Bengal"
+      - key: DEFAULT_COUNTRY
+        value: India
+      - key: DEFAULT_LAT
+        value: "26.7271"
+      - key: DEFAULT_LNG
+        value: "88.4312"

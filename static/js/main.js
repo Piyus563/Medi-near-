@@ -1,6 +1,6 @@
 /**
  * MediNear AI — Smart Healthcare & Doctor Finder
- * Global Client Script (main.js)
+ * Global Client Script & Siliguri Location Detection Engine (main.js)
  */
 
 /**
@@ -11,10 +11,243 @@ window.getCsrfToken = function() {
   return meta ? meta.getAttribute('content') : '';
 };
 
+// -----------------------------------------------------------------------------
+// Siliguri Location & Geolocation Manager
+// -----------------------------------------------------------------------------
+const LOCATION_STORAGE_KEY = 'medinear_siliguri_location';
+const PERMISSION_DENIED_FLAG = 'medinear_geo_denied';
+
+const SILIGURI_DEFAULTS = {
+  city: 'Siliguri',
+  state: 'West Bengal',
+  locality: 'Sevoke Road',
+  lat: 26.7271,
+  lng: 88.4312,
+  radius: 10,
+  is_detected: false,
+  displayName: 'Sevoke Road, Siliguri'
+};
+
+const SILIGURI_LOCALITIES_LIST = [
+  { name: 'Sevoke Road', lat: 26.7360, lng: 88.4325, desc: 'Commercial & Medical Hub' },
+  { name: 'Hill Cart Road', lat: 26.7195, lng: 88.4240, desc: 'District Hospital & Central Siliguri' },
+  { name: 'Pradhan Nagar', lat: 26.7320, lng: 88.4190, desc: 'Siliguri Junction & Clinics' },
+  { name: 'Hakim Para', lat: 26.7120, lng: 88.4330, desc: 'Court More & Diagnostics Belt' },
+  { name: 'Matigara', lat: 26.7145, lng: 88.3780, desc: 'Super-Specialty Hospitals (Neotia)' },
+  { name: 'Salugara', lat: 26.7650, lng: 88.4680, desc: 'Northeast Corridor / Sevoke Rd' },
+  { name: 'Bhaktinagar', lat: 26.7410, lng: 88.4520, desc: 'Checkpost & Eastern Clinics' },
+  { name: 'Champasari', lat: 26.7510, lng: 88.4110, desc: 'Northwest & Sukna Foothills' },
+  { name: 'Shiv Mandir', lat: 26.6980, lng: 88.3560, desc: 'NBMCH Medical College & NBU' },
+  { name: 'Bagdogra', lat: 26.6930, lng: 88.3180, desc: 'Airport Corridor & Suburban Clinics' }
+];
+
+window.MediNearLocation = {
+  get: function() {
+    try {
+      const stored = localStorage.getItem(LOCATION_STORAGE_KEY);
+      if (stored) {
+        return Object.assign({}, SILIGURI_DEFAULTS, JSON.parse(stored));
+      }
+    } catch (e) {
+      console.warn('Could not read location from localStorage:', e);
+    }
+    return Object.assign({}, SILIGURI_DEFAULTS);
+  },
+
+  set: function(data) {
+    try {
+      const current = this.get();
+      const updated = Object.assign({}, current, data);
+      localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(updated));
+      this.updateUI(updated);
+      window.dispatchEvent(new CustomEvent('medinear:locationChanged', { detail: updated }));
+      return updated;
+    } catch (e) {
+      console.warn('Could not save location to localStorage:', e);
+    }
+  },
+
+  setLocalityByName: function(localityName) {
+    const match = SILIGURI_LOCALITIES_LIST.find(
+      l => l.name.toLowerCase() === (localityName || '').toLowerCase()
+    );
+    if (match) {
+      return this.set({
+        locality: match.name,
+        lat: match.lat,
+        lng: match.lng,
+        is_detected: false,
+        displayName: `${match.name}, Siliguri`
+      });
+    } else {
+      return this.set({
+        locality: localityName,
+        is_detected: false,
+        displayName: `${localityName}, Siliguri`
+      });
+    }
+  },
+
+  setRadius: function(radiusKm) {
+    const r = parseInt(radiusKm, 10) || 10;
+    return this.set({ radius: r });
+  },
+
+  detect: function(onSuccess, onError) {
+    if (!navigator.geolocation) {
+      const msg = 'Geolocation is not supported by your browser. Please select your Siliguri locality manually.';
+      showToast(msg, 'warning', 6000);
+      if (onError) onError({ code: 0, message: msg });
+      return;
+    }
+
+    // Set UI to loading state
+    const detectBtns = document.querySelectorAll('.btn-detect-location, .btn-locate-me');
+    detectBtns.forEach(btn => {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Detecting...';
+    });
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        localStorage.removeItem(PERMISSION_DENIED_FLAG);
+
+        // Call backend reverse geocoding to identify Siliguri locality
+        let resolvedLocality = 'Siliguri';
+        let displayName = `Siliguri (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+
+        try {
+          const resp = await fetch(`/api/reverse-geocode?lat=${lat}&lng=${lng}`);
+          if (resp.ok) {
+            const geodata = await resp.json();
+            if (geodata.success) {
+              resolvedLocality = geodata.locality || geodata.matched_locality || 'Siliguri';
+              displayName = geodata.display_name || `${resolvedLocality}, Siliguri`;
+            }
+          }
+        } catch (err) {
+          console.warn('Reverse geocode fetch failed, using coordinates:', err);
+        }
+
+        const newLoc = window.MediNearLocation.set({
+          lat: lat,
+          lng: lng,
+          locality: resolvedLocality,
+          city: 'Siliguri',
+          is_detected: true,
+          displayName: displayName
+        });
+
+        detectBtns.forEach(btn => {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="bi bi-geo-alt-fill text-success"></i> Located';
+        });
+
+        showToast(`📍 Location detected: ${displayName}. Healthcare results updated!`, 'success', 5000);
+        if (onSuccess) onSuccess(newLoc);
+      },
+      (error) => {
+        detectBtns.forEach(btn => {
+          btn.disabled = false;
+          btn.innerHTML = '<i class="bi bi-crosshair"></i> Detect My Location';
+        });
+
+        let userMsg = 'Could not access location. Please select your Siliguri locality manually.';
+        if (error.code === error.PERMISSION_DENIED) {
+          localStorage.setItem(PERMISSION_DENIED_FLAG, 'true');
+          userMsg = 'Location permission was denied. You can still select your locality in Siliguri manually below.';
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          userMsg = 'Location information is unavailable on your device. Please choose your locality manually.';
+        } else if (error.code === error.TIMEOUT) {
+          userMsg = 'Location request timed out. Please try again or select your locality manually.';
+        }
+
+        showToast(userMsg, 'warning', 6000);
+        if (onError) onError(error);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000
+      }
+    );
+  },
+
+  updateUI: function(loc) {
+    if (!loc) loc = this.get();
+
+    // 1. Update text displays
+    document.querySelectorAll('.current-location-text').forEach(el => {
+      el.textContent = loc.displayName || `${loc.locality}, ${loc.city}`;
+    });
+
+    document.querySelectorAll('.current-locality-badge').forEach(el => {
+      el.textContent = loc.locality || 'Sevoke Road';
+    });
+
+    document.querySelectorAll('.current-city-text').forEach(el => {
+      el.textContent = `${loc.city}, ${loc.state || 'West Bengal'}`;
+    });
+
+    // 2. Update form inputs
+    const locInput = document.getElementById('searchLocationInput') || document.getElementById('cityFilter');
+    if (locInput) {
+      locInput.value = loc.is_detected ? `${loc.locality} (${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)})` : loc.locality;
+    }
+
+    // 3. Update hidden form coordinates
+    document.querySelectorAll('input[name="lat"]').forEach(el => el.value = loc.lat || '');
+    document.querySelectorAll('input[name="lng"]').forEach(el => el.value = loc.lng || '');
+    document.querySelectorAll('input[name="radius"]').forEach(el => {
+      if (el.tagName === 'INPUT' && el.type === 'hidden') el.value = loc.radius || 10;
+    });
+
+    // 4. Update radius select elements
+    document.querySelectorAll('.radius-selector').forEach(sel => {
+      if (sel.tagName === 'SELECT') sel.value = String(loc.radius || 10);
+    });
+
+    // 5. Update locality dropdowns
+    document.querySelectorAll('.locality-dropdown-select').forEach(sel => {
+      if (sel.tagName === 'SELECT') sel.value = loc.locality || 'Sevoke Road';
+    });
+
+    // 6. Highlight active locality buttons
+    document.querySelectorAll('.btn-locality-pill').forEach(pill => {
+      const pillName = pill.getAttribute('data-locality');
+      if (pillName && pillName.toLowerCase() === (loc.locality || '').toLowerCase()) {
+        pill.classList.add('active', 'btn-primary-teal');
+        pill.classList.remove('btn-outline-secondary');
+      } else {
+        pill.classList.remove('active', 'btn-primary-teal');
+        pill.classList.add('btn-outline-secondary');
+      }
+    });
+
+    // 7. Update status indicator badge
+    const statusBadge = document.getElementById('locationStatusIndicator');
+    if (statusBadge) {
+      if (loc.is_detected) {
+        statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle';
+        statusBadge.innerHTML = '<i class="bi bi-geo-alt-fill"></i> GPS Located';
+      } else {
+        statusBadge.className = 'badge bg-light text-muted border';
+        statusBadge.innerHTML = '<i class="bi bi-pin-map"></i> Siliguri (Manual)';
+      }
+    }
+  }
+};
+
+// -----------------------------------------------------------------------------
+// DOM Initialization
+// -----------------------------------------------------------------------------
 document.addEventListener('DOMContentLoaded', () => {
   initNavbarScroll();
-  initGeolocationButtons();
+  initLocationSystem();
   initFavoriteButtons();
+  initRadiusSelectors();
 });
 
 /**
@@ -35,11 +268,8 @@ function initNavbarScroll() {
 
 /**
  * Toast Notification Dispatcher
- * @param {string} message - Notification text
- * @param {'success'|'info'|'warning'|'error'} type - Style category
- * @param {number} duration - Milliseconds before auto-dismiss
  */
-function showToast(message, type = 'info', duration = 4000) {
+function showToast(message, type = 'info', duration = 4500) {
   const container = document.getElementById('toastContainer');
   if (!container) return;
 
@@ -80,45 +310,91 @@ function showToast(message, type = 'info', duration = 4000) {
 }
 
 /**
- * Geolocation button detection & fill-in
+ * Initializes location triggers, pills, and change location modal
  */
-function initGeolocationButtons() {
-  const locateBtns = document.querySelectorAll('.btn-locate-me');
-  locateBtns.forEach(btn => {
+function initLocationSystem() {
+  const loc = window.MediNearLocation.get();
+  window.MediNearLocation.updateUI(loc);
+
+  // 1. Detect My Location Buttons
+  document.querySelectorAll('.btn-detect-location, .btn-locate-me').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
-      const targetInputId = btn.getAttribute('data-target-input') || 'searchLocationInput';
-      const targetInput = document.getElementById(targetInputId);
+      window.MediNearLocation.detect();
+    });
+  });
 
-      if (!navigator.geolocation) {
-        showToast('Geolocation is not supported by your browser', 'warning');
-        return;
+  // 2. Locality Quick Pills
+  document.querySelectorAll('.btn-locality-pill').forEach(pill => {
+    pill.addEventListener('click', (e) => {
+      e.preventDefault();
+      const localityName = pill.getAttribute('data-locality');
+      if (localityName) {
+        window.MediNearLocation.setLocalityByName(localityName);
+        showToast(`📍 Selected locality: ${localityName}, Siliguri`, 'info', 3000);
       }
+    });
+  });
 
-      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Detecting...';
-      btn.disabled = true;
+  // 3. Locality Dropdown selects
+  document.querySelectorAll('.locality-dropdown-select').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const chosen = e.target.value;
+      if (chosen) {
+        window.MediNearLocation.setLocalityByName(chosen);
+        showToast(`📍 Locality updated to ${chosen}`, 'info', 3000);
+      }
+    });
+  });
 
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          btn.innerHTML = '<i class="bi bi-geo-alt-fill text-success"></i> Located';
-          btn.disabled = false;
-          if (targetInput) {
-            targetInput.value = 'Current Location (Near You)';
-            targetInput.classList.add('border-primary');
-          }
-          showToast('Location detected successfully! Showing nearby healthcare providers.', 'success');
-        },
-        (error) => {
-          btn.innerHTML = '<i class="bi bi-crosshair"></i> Use My Location';
-          btn.disabled = false;
-          let msg = 'Could not access location. Please enter your city manually.';
-          if (error.code === error.PERMISSION_DENIED) {
-            msg = 'Location permission denied. Please enter your city manually.';
-          }
-          showToast(msg, 'warning');
-        },
-        { timeout: 8000 }
-      );
+  // 4. Inject hidden coordinates into search forms
+  document.querySelectorAll('form').forEach(form => {
+    if (form.method.toUpperCase() === 'GET' && (form.action.includes('doctors') || form.action.includes('hospitals') || form.action.includes('pharmacies'))) {
+      if (!form.querySelector('input[name="lat"]')) {
+        const inputLat = document.createElement('input');
+        inputLat.type = 'hidden';
+        inputLat.name = 'lat';
+        inputLat.value = loc.lat || '';
+        form.appendChild(inputLat);
+      }
+      if (!form.querySelector('input[name="lng"]')) {
+        const inputLng = document.createElement('input');
+        inputLng.type = 'hidden';
+        inputLng.name = 'lng';
+        inputLng.value = loc.lng || '';
+        form.appendChild(inputLng);
+      }
+      if (!form.querySelector('input[name="radius"]')) {
+        const inputRadius = document.createElement('input');
+        inputRadius.type = 'hidden';
+        inputRadius.name = 'radius';
+        inputRadius.value = loc.radius || 10;
+        form.appendChild(inputRadius);
+      }
+    }
+  });
+}
+
+/**
+ * Initializes radius selector dropdowns and pills
+ */
+function initRadiusSelectors() {
+  document.querySelectorAll('.radius-selector').forEach(sel => {
+    sel.addEventListener('change', (e) => {
+      const r = parseInt(e.target.value, 10);
+      window.MediNearLocation.setRadius(r);
+      showToast(`Search radius set to ${r} km around your location.`, 'info', 3000);
+    });
+  });
+
+  document.querySelectorAll('.btn-radius-pill').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const r = parseInt(btn.getAttribute('data-radius'), 10);
+      window.MediNearLocation.setRadius(r);
+      document.querySelectorAll('.btn-radius-pill').forEach(b => b.classList.remove('active', 'btn-primary-teal'));
+      btn.classList.add('active', 'btn-primary-teal');
+      showToast(`Search radius set to ${r} km`, 'info', 3000);
     });
   });
 }

@@ -42,10 +42,11 @@
             <!-- Verification & Ratings Row -->
             <div class="d-flex flex-wrap align-items-center gap-3 my-2">
               {% if doctor.verification_status %}
-                <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified by State Medical Council</span>
+                <span class="badge-verified"><i class="bi bi-patch-check-fill"></i> Verified Medical Practitioner</span>
               {% else %}
                 <span class="badge-pending"><i class="bi bi-clock-history"></i> Verification In Progress</span>
               {% endif %}
+              <span class="badge bg-secondary-subtle text-secondary border px-2 py-1" style="font-size: 0.75rem;"><i class="bi bi-info-circle"></i> Siliguri Demonstration Record</span>
 
               <span class="doctor-rating"><i class="bi bi-star-fill"></i> <strong>{{ doctor.rating }}</strong> ({{ doctor.reviews_count }} verified patient reviews)</span>
               <span class="text-muted">&bull;</span>
@@ -75,8 +76,8 @@
             <div class="col-md-6">
               <div class="p-3 bg-light rounded-3">
                 <div class="fw-bold text-dark mb-1">{{ doctor.clinic_name }}</div>
-                <div class="text-muted mb-2" style="font-size: 0.88rem;">{{ doctor.clinic_address }}, {{ doctor.city }}</div>
-                <div class="badge-distance"><i class="bi bi-pin-map"></i> Approx {{ doctor.distance_km }} km away from your area</div>
+                <div class="text-muted mb-2" style="font-size: 0.88rem;"><i class="bi bi-geo-alt-fill text-primary"></i> {{ doctor.clinic_address }}, {{ doctor.locality }}, {{ doctor.city }}</div>
+                <div class="badge-distance"><i class="bi bi-pin-map"></i> {% if current_distance is defined and current_distance is not none %}{{ "%.1f"|format(current_distance) }} km from your location{% elif doctor_distance is defined and doctor_distance is not none %}{{ "%.1f"|format(doctor_distance) }} km from your location{% else %}{{ doctor.distance_km }} km from center{% endif %}</div>
               </div>
             </div>
             <div class="col-md-6">
@@ -108,7 +109,7 @@
       <div class="medinear-card p-4 mb-4">
         <div class="d-flex justify-content-between align-items-center mb-3">
           <h2 class="h5 fw-bold mb-0"><i class="bi bi-map text-primary me-2"></i>Clinic Route &amp; Map</h2>
-          <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={{ doctor.latitude }}%2C{{ doctor.longitude }}" target="_blank" rel="noopener" class="btn btn-outline-teal btn-sm">
+          <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ doctor.latitude }}%2C{{ doctor.longitude }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-teal btn-sm">
             <i class="bi bi-signpost-2"></i> Get Turn-by-Turn Directions
           </a>
         </div>
@@ -238,8 +239,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialize Leaflet Map for Doctor Clinic
   const mapElem = document.getElementById('doctorClinicMap');
   if (mapElem && typeof L !== 'undefined') {
-    const lat = parseFloat(mapElem.getAttribute('data-lat')) || 28.5700;
-    const lng = parseFloat(mapElem.getAttribute('data-lng')) || 77.3200;
+    const lat = parseFloat(mapElem.getAttribute('data-lat')) || 26.7271;
+    const lng = parseFloat(mapElem.getAttribute('data-lng')) || 88.4312;
     const title = mapElem.getAttribute('data-title') || 'Clinic';
 
     const map = L.map('doctorClinicMap').setView([lat, lng], 14);

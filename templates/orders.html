@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+
+{% block title %}My Medicine Orders — MediNear AI Siliguri{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+    <div>
+      <h1 class="h2 fw-bold mb-1">My Orders &amp; Prescriptions</h1>
+      <p class="text-muted mb-0" style="font-size: 0.9rem;">
+        Track live quick-commerce medicine deliveries and order fulfilment history in Siliguri.
+      </p>
+    </div>
+    <a href="{{ url_for('medicines') }}" class="btn btn-primary-teal shadow-sm">
+      <i class="bi bi-plus-circle me-1"></i> Order Medicines
+    </a>
+  </div>
+
+  {% if orders %}
+  <div class="row g-3">
+    {% for order in orders %}
+    <div class="col-12">
+      <div class="card shadow-sm border rounded-3 overflow-hidden">
+        <div class="card-header bg-light py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div class="d-flex align-items-center gap-3">
+            <div>
+              <div class="text-muted" style="font-size: 0.76rem; text-transform: uppercase; font-weight: 700;">Order Number</div>
+              <div class="fw-bold text-dark">{{ order.order_number }}</div>
+            </div>
+            <div class="vr d-none d-sm-block"></div>
+            <div class="d-none d-sm-block">
+              <div class="text-muted" style="font-size: 0.76rem; text-transform: uppercase; font-weight: 700;">Placed On</div>
+              <div class="text-dark" style="font-size: 0.88rem;">{{ order.created_at.strftime('%d %b %Y, %I:%M %p') }}</div>
+            </div>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="badge rounded-pill px-3 py-2 fw-semibold {% if order.status == 'DELIVERED' %}bg-success-subtle text-success border border-success-subtle{% elif order.status in ['CANCELLED', 'REJECTED'] %}bg-danger-subtle text-danger border border-danger-subtle{% else %}bg-primary-subtle text-primary border border-primary-subtle{% endif %}">
+              <i class="bi bi-circle-fill" style="font-size: 0.5rem; vertical-align: middle;"></i> {{ order.status.replace('_', ' ') }}
+            </span>
+          </div>
+        </div>
+
+        <div class="card-body px-4 py-3">
+          <div class="row align-items-center g-3">
+            <div class="col-md-7">
+              <div class="text-muted mb-1" style="font-size: 0.78rem;">Delivering to: <strong>{{ order.customer_name }}</strong>, {{ order.delivery_locality }}, Siliguri</div>
+              <div class="d-flex flex-wrap gap-2 mb-2">
+                {% for item in order.items %}
+                <span class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.82rem;">
+                  {{ item.quantity }}x {{ item.product_name }}
+                </span>
+                {% endfor %}
+              </div>
+              <div class="text-muted" style="font-size: 0.82rem;">
+                Payment: <span class="fw-semibold text-dark">{{ order.payment_method }}</span> &bull; Status: <span class="badge bg-light text-dark border">{{ order.payment_status }}</span>
+              </div>
+            </div>
+
+            <div class="col-md-5 text-md-end">
+              <div class="fs-5 fw-bold text-dark mb-2">
+                Total: ₹{{ "%.2f"|format(order.total_amount) }}
+              </div>
+              <div class="d-flex justify-content-md-end gap-2">
+                <a href="{{ url_for('order_tracking', order_number=order.order_number) }}" class="btn btn-outline-teal btn-sm">
+                  <i class="bi bi-clock-history"></i> Track Timeline
+                </a>
+                {% if order.can_cancel %}
+                <button class="btn btn-outline-danger btn-sm" onclick="cancelOrder('{{ order.order_number }}')">
+                  <i class="bi bi-x-circle"></i> Cancel
+                </button>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="text-center py-5 bg-white rounded border">
+    <i class="bi bi-bag-x fs-1 text-muted"></i>
+    <h4 class="mt-3 text-dark">No Orders Placed Yet</h4>
+    <p class="text-muted" style="font-size: 0.95rem;">Browse nearby Siliguri pharmacy stocks and get medicines delivered in 30-45 minutes.</p>
+    <a href="{{ url_for('medicines') }}" class="btn btn-primary-teal">
+      <i class="bi bi-search"></i> Explore Medicine Catalogue
+    </a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function cancelOrder(orderNumber) {
+    if (!confirm('Are you sure you want to cancel this order? Reserved items will be released back to pharmacy inventory.')) return;
+    const reason = prompt('Please specify cancellation reason:') || 'Customer cancellation request';
+
+    fetch(`/api/order/${orderNumber}/cancel`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+      },
+      body: JSON.stringify({ reason: reason })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        showToast(data.message, 'success');
+        setTimeout(() => location.reload(), 600);
+      } else {
+        showToast(data.message || 'Cancellation failed', 'danger');
+      }
+    });
+  }
+</script>
+{% endblock %}

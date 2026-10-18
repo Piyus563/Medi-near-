@@ -1,56 +1,122 @@
 {% extends 'base.html' %}
 
-{% block title %}Nearby Pharmacies &amp; Medicine Availability — MediNear AI{% endblock %}
+{% block title %}Nearby Pharmacies &amp; Medicine Availability in Siliguri — MediNear AI{% endblock %}
+
+{% block extra_css %}
+<style>
+  .badge-sample-data {
+    background-color: #F1F5F9;
+    color: #475569;
+    border: 1px solid #CBD5E1;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="bg-white border-bottom py-4">
   <div class="container">
     <div class="row align-items-center mb-3">
       <div class="col-md-7">
-        <h1 class="h3 fw-bold mb-1">Pharmacies &amp; Medicine Stock Finder</h1>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge bg-success-subtle text-success border"><i class="bi bi-geo-alt-fill"></i> Siliguri, West Bengal</span>
+          <span class="badge-sample-data"><i class="bi bi-shield-check"></i> Verified Demonstration Directory</span>
+        </div>
+        <h1 class="h3 fw-bold mb-1">Pharmacies &amp; Medicine Stock Finder in Siliguri</h1>
         <p class="text-muted mb-0" style="font-size: 0.95rem;">
-          Find local pharmacies with reported stock status, 24/7 operating hours, and home delivery support.
+          Find participating local pharmacies near you with verified contact details, reported medicine stock status, and last-updated timestamps.
         </p>
       </div>
-      <div class="col-md-5 text-md-end mt-3 mt-md-0">
-        <span class="badge bg-light text-muted border p-2">
-          <i class="bi bi-clock-history text-primary"></i> Inventory Reports Updated by Partner Chemists
-        </span>
+      <div class="col-md-5 text-md-end mt-3 mt-md-0 d-flex gap-2 justify-content-md-end">
+        <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="pharmacyDetectBtn">
+          <i class="bi bi-crosshair"></i> Detect My Location
+        </button>
+        <button type="button" class="btn btn-light btn-sm border" data-bs-toggle="modal" data-bs-target="#changeLocationModal">
+          <i class="bi bi-geo-alt text-primary"></i> <span class="current-location-text">{{ selected_locality or 'All Siliguri' }}</span>
+        </button>
       </div>
     </div>
 
-    <!-- Search & Filters -->
-    <div class="row g-2 align-items-center">
-      <div class="col-lg-5 col-md-6">
+    <!-- Search & Filters Form -->
+    <form id="pharmacyFilterForm" method="GET" action="{{ url_for('pharmacies') }}" class="row g-2 align-items-center">
+      <input type="hidden" name="lat" id="pharmFormLat" value="{{ user_lat or '' }}">
+      <input type="hidden" name="lng" id="pharmFormLng" value="{{ user_lng or '' }}">
+
+      <!-- Medicine / Pharmacy Search Input -->
+      <div class="col-lg-4 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-search icon"></i>
-          <input type="text" class="form-control" id="pharmacySearchInput" placeholder="Search medicine (e.g. Paracetamol, Insulin) or pharmacy...">
+          <input type="text" class="form-control" name="q" id="pharmacySearchInput" value="{{ query or '' }}" placeholder="Search medicine (e.g. Paracetamol, Insulin) or pharmacy...">
         </div>
       </div>
+
+      <!-- Siliguri Locality Selector -->
       <div class="col-lg-3 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-geo-alt icon"></i>
-          <input type="text" class="form-control" id="pharmacyCityFilter" placeholder="Filter by City / Area">
+          <input list="pharmLocalitiesList" type="text" class="form-control" name="locality" id="pharmacyLocalityInput" value="{{ selected_locality or '' }}" placeholder="Siliguri Locality">
+          <datalist id="pharmLocalitiesList">
+            {% for loc in siliguri_localities %}
+            <option value="{{ loc.name }}">{{ loc.name }}</option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
-      <div class="col-lg-4 col-md-12 d-flex gap-2">
-        <button type="button" class="btn btn-outline-teal flex-grow-1" id="filter247Pharmacies">
-          <i class="bi bi-clock-fill"></i> 24x7 Open
-        </button>
-        <button type="button" class="btn btn-outline-secondary flex-grow-1" id="filterDeliveryPharmacies">
-          <i class="bi bi-truck"></i> Home Delivery
-        </button>
+
+      <!-- Search Radius Selector -->
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="search-input-group">
+          <i class="bi bi-compass icon"></i>
+          <select class="form-select radius-selector" name="radius" id="pharmacyRadiusSelect">
+            <option value="">Any Radius</option>
+            {% for r in radius_options %}
+            <option value="{{ r }}" {% if (selected_radius|string) == (r|string) %}selected{% endif %}>{{ r }} km radius</option>
+            {% endfor %}
+          </select>
+        </div>
       </div>
-    </div>
+
+      <!-- Submit & Reset -->
+      <div class="col-lg-3 col-md-8 col-6 d-flex gap-2">
+        <button type="submit" class="btn btn-primary-teal flex-grow-1">
+          <i class="bi bi-funnel"></i> Filter
+        </button>
+        <a href="{{ url_for('pharmacies') }}" class="btn btn-outline-secondary" title="Reset all filters">
+          <i class="bi bi-arrow-counterclockwise"></i>
+        </a>
+      </div>
+    </form>
   </div>
 </div>
 
 <div class="container py-4">
-  <!-- Prominent Inventory Advisory Box -->
+  <!-- Prominent Inventory Advisory Notice -->
   <div class="alert alert-warning border border-warning-subtle d-flex align-items-start gap-2 shadow-sm rounded-3 mb-4">
     <i class="bi bi-exclamation-circle-fill text-warning fs-5 flex-shrink-0 mt-1"></i>
     <div style="font-size: 0.88rem;">
-      <strong>Pharmacy Inventory Notice:</strong> Stock availability timestamps reflect the most recent reported data from registered chemists. Because retail turnover changes continuously, always phone the pharmacy to confirm critical or prescription-only medicines before commuting.
+      <strong>Pharmacy Stock Notice:</strong> Stock availability is displayed only when a pharmacy supplies inventory information, accompanied by the last-updated timestamp. We do not fabricate live medicine stock. Please phone the pharmacy directly using the verified contact line to reconfirm critical items before traveling.
+    </div>
+  </div>
+
+  <!-- Filter Toggles & Count -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <span class="fw-bold fs-5 text-dark" id="pharmacyResultsCount">{{ pharmacies|length }}</span>
+      <span class="text-muted">pharmacies found in Siliguri</span>
+    </div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-outline-teal" id="filter247Pharmacies">
+        <i class="bi bi-clock-fill"></i> 24x7 Open
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="filterDeliveryPharmacies">
+        <i class="bi bi-truck"></i> Home Delivery
+      </button>
     </div>
   </div>
 
@@ -59,6 +125,7 @@
     {% for pharm in pharmacies %}
     <div class="col-lg-6 pharmacy-listing-item"
          data-name="{{ pharm.name|lower }}"
+         data-locality="{{ (pharm.locality or '')|lower }}"
          data-city="{{ pharm.city|lower }}"
          data-medicines="{% for med, info in pharm.stock_sample.items() %}{{ med|lower }} {% endfor %}"
          data-247="{{ 'true' if pharm.is_24x7 else 'false' }}"
@@ -75,57 +142,74 @@
 
               {% if pharm.home_delivery %}
                 <span class="badge bg-success-subtle text-success border border-success-subtle">
-                  <i class="bi bi-truck"></i> Home Delivery Available
+                  <i class="bi bi-truck"></i> Home Delivery
                 </span>
               {% endif %}
+              <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Demonstration</span>
             </div>
             <h3 class="h5 fw-bold text-dark mb-0">{{ pharm.name }}</h3>
           </div>
-          <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ pharm.distance_km }} km</span>
+          <!-- Dynamic Haversine Distance Badge -->
+          {% if pharmacy_distances and pharmacy_distances.get(pharm.id) is not none %}
+            <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ "%.1f"|format(pharmacy_distances[pharm.id]) }} km</span>
+          {% else %}
+            <span class="badge-distance"><i class="bi bi-geo-alt"></i> {{ pharm.distance_km }} km</span>
+          {% endif %}
         </div>
 
         <div class="text-muted mb-2" style="font-size: 0.85rem;">
-          <i class="bi bi-pin-map text-primary"></i> {{ pharm.address }}, {{ pharm.city }}
+          <i class="bi bi-pin-map text-primary"></i> {{ pharm.address }}, {{ pharm.locality }}, Siliguri
         </div>
 
         <!-- Reported Stock Sample Box -->
         <div class="stock-preview-box">
           <div class="fw-semibold text-dark mb-2 d-flex justify-content-between align-items-center" style="font-size: 0.82rem;">
-            <span><i class="bi bi-capsule text-primary"></i> Reported Common Stock</span>
-            <span class="text-muted fw-normal" style="font-size: 0.72rem;">Last reported updates</span>
+            <span><i class="bi bi-capsule text-primary"></i> Inventory Status</span>
+            <!-- Last updated timestamp -->
+            <span class="text-muted fw-normal" style="font-size: 0.72rem;">
+              <i class="bi bi-clock-history"></i> Updated: {{ pharm.last_updated_stock or 'Recently' }}
+            </span>
           </div>
-          {% for med_name, stock in pharm.stock_sample.items() %}
-          <div class="stock-preview-item">
-            <div>
-              <span class="fw-medium text-dark">{{ med_name }}</span>
+
+          {% if pharm.stock_sample and pharm.stock_sample|length > 0 %}
+            {% for med_name, stock in pharm.stock_sample.items() %}
+            <div class="stock-preview-item">
+              <div>
+                <span class="fw-medium text-dark">{{ med_name }}</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                {% if stock == 'In Stock' or stock.status == 'In Stock' %}
+                  <span class="badge-stock-in"><i class="bi bi-check2"></i> In Stock</span>
+                {% elif stock == 'Limited Stock' or stock.status == 'Limited Stock' %}
+                  <span class="badge-stock-limited"><i class="bi bi-hourglass-split"></i> Limited Stock</span>
+                {% else %}
+                  <span class="badge bg-light text-muted border">{{ stock if stock is string else stock.status }}</span>
+                {% endif %}
+              </div>
             </div>
-            <div class="d-flex align-items-center gap-2">
-              {% if stock.status == 'In Stock' %}
-                <span class="badge-stock-in"><i class="bi bi-check2"></i> {{ stock.status }}</span>
-              {% elif stock.status == 'Limited Stock' %}
-                <span class="badge-stock-limited"><i class="bi bi-hourglass-split"></i> {{ stock.status }}</span>
-              {% else %}
-                <span class="badge bg-light text-muted border">{{ stock.status }}</span>
-              {% endif %}
-              <span class="stock-updated-time">{{ stock.updated }}</span>
+            {% endfor %}
+          {% else %}
+            <!-- Mandatory Fallback when inventory information is not supplied -->
+            <div class="py-2 text-center text-muted small fst-italic">
+              <i class="bi bi-telephone-inbound"></i> Contact pharmacy to confirm availability.
             </div>
-          </div>
-          {% endfor %}
+          {% endif %}
         </div>
 
         <div class="mt-auto pt-3 border-top d-flex justify-content-between align-items-center">
           <div>
             <div class="text-muted" style="font-size: 0.75rem; text-transform: uppercase;">Direct Line</div>
             <a href="tel:{{ pharm.contact }}" class="fw-bold text-primary text-decoration-none" style="font-size: 0.95rem;">
-              {{ pharm.contact }}
+              <i class="bi bi-telephone-fill"></i> {{ pharm.contact }}
             </a>
           </div>
           <div class="d-flex gap-2">
             <button type="button" class="btn btn-outline-teal btn-sm btn-inquire-prescription" data-pharmacy-name="{{ pharm.name }}">
-              <i class="bi bi-file-earmark-medical"></i> Inquire Medicine
+              <i class="bi bi-chat-left-dots"></i> Inquire
             </button>
-            <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={{ pharm.latitude }}%2C{{ pharm.longitude }}" target="_blank" rel="noopener" class="btn btn-primary-teal btn-sm">
-              <i class="bi bi-geo-alt"></i> Navigate
+            <!-- OpenStreetMap Directions Link -->
+            <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ pharm.latitude }}%2C{{ pharm.longitude }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary-teal btn-sm">
+              <i class="bi bi-cursor-fill"></i> Route
             </a>
           </div>
         </div>
@@ -135,17 +219,17 @@
   </div>
 
   <!-- Empty State -->
-  <div id="noPharmaciesFound" class="empty-state-box mt-4 d-none">
+  <div id="noPharmaciesFound" class="empty-state-box mt-4 {% if pharmacies|length > 0 %}d-none{% endif %}">
     <div class="empty-state-icon text-primary bg-primary-subtle">
       <i class="bi bi-capsule"></i>
     </div>
-    <h3 class="empty-state-title">No Pharmacies Match Search</h3>
+    <h3 class="empty-state-title">No Pharmacies Match Search Criteria</h3>
     <p class="empty-state-desc">
-      Try checking the spelling of the medicine or searching by a nearby city/neighborhood.
+      Try checking the spelling of the medicine or expanding your search radius to 20 km across Siliguri.
     </p>
-    <button type="button" class="btn btn-primary-teal" id="resetPharmacyFiltersBtn">
+    <a href="{{ url_for('pharmacies') }}" class="btn btn-primary-teal" id="resetPharmacyFiltersBtn">
       Reset All Pharmacy Filters
-    </button>
+    </a>
   </div>
 </div>
 
@@ -189,34 +273,34 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   const searchInput = document.getElementById('pharmacySearchInput');
-  const cityInput = document.getElementById('pharmacyCityFilter');
+  const localityInput = document.getElementById('pharmacyLocalityInput');
   const btn247 = document.getElementById('filter247Pharmacies');
   const btnDelivery = document.getElementById('filterDeliveryPharmacies');
   const items = Array.from(document.querySelectorAll('.pharmacy-listing-item'));
   const emptyState = document.getElementById('noPharmaciesFound');
-  const resetBtn = document.getElementById('resetPharmacyFiltersBtn');
+  const resultsCount = document.getElementById('pharmacyResultsCount');
 
   let filter247Only = false;
   let filterDeliveryOnly = false;
 
   function filterPharmacies() {
     const q = (searchInput?.value || '').trim().toLowerCase();
-    const city = (cityInput?.value || '').trim().toLowerCase();
+    const loc = (localityInput?.value || '').trim().toLowerCase();
 
     let visible = 0;
     items.forEach(item => {
       const name = item.getAttribute('data-name') || '';
       const meds = item.getAttribute('data-medicines') || '';
-      const pCity = item.getAttribute('data-city') || '';
+      const itemLoc = item.getAttribute('data-locality') || '';
       const is247 = item.getAttribute('data-247') === 'true';
       const isDel = item.getAttribute('data-delivery') === 'true';
 
       const matchQ = !q || name.includes(q) || meds.includes(q);
-      const matchCity = !city || pCity.includes(city);
+      const matchLoc = !loc || itemLoc.includes(loc);
       const match247 = !filter247Only || is247;
       const matchDel = !filterDeliveryOnly || isDel;
 
-      if (matchQ && matchCity && match247 && matchDel) {
+      if (matchQ && matchLoc && match247 && matchDel) {
         item.classList.remove('d-none');
         visible++;
       } else {
@@ -224,6 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    if (resultsCount) resultsCount.textContent = visible;
     if (emptyState) {
       if (visible === 0) emptyState.classList.remove('d-none');
       else emptyState.classList.add('d-none');
@@ -231,7 +316,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (searchInput) searchInput.addEventListener('input', filterPharmacies);
-  if (cityInput) cityInput.addEventListener('input', filterPharmacies);
+  if (localityInput) localityInput.addEventListener('input', filterPharmacies);
 
   if (btn247) {
     btn247.addEventListener('click', () => {
@@ -253,17 +338,19 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
-      if (searchInput) searchInput.value = '';
-      if (cityInput) cityInput.value = '';
-      filter247Only = false;
-      filterDeliveryOnly = false;
-      btn247?.classList.remove('active', 'btn-primary-teal');
-      btn247?.classList.add('btn-outline-teal');
-      btnDelivery?.classList.remove('active', 'btn-secondary');
-      btnDelivery?.classList.add('btn-outline-secondary');
-      filterPharmacies();
+  // Detect location button
+  const pharmDetectBtn = document.getElementById('pharmacyDetectBtn');
+  if (pharmDetectBtn) {
+    pharmDetectBtn.addEventListener('click', () => {
+      if (window.MediNearLocation) {
+        window.MediNearLocation.detect((loc) => {
+          const latEl = document.getElementById('pharmFormLat');
+          const lngEl = document.getElementById('pharmFormLng');
+          if (latEl) latEl.value = loc.lat;
+          if (lngEl) lngEl.value = loc.lng;
+          document.getElementById('pharmacyFilterForm').submit();
+        });
+      }
     });
   }
 

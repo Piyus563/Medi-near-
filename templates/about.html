@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+
+{% block title %}About MediNear AI — Smart Healthcare &amp; Doctor Finder for Siliguri{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+  <!-- Hero Section -->
+  <div class="text-center mb-5">
+    <div class="badge-specialty mb-2">
+      <i class="bi bi-mortarboard-fill"></i> BTech CSE (AI/ML) Major Project &amp; Startup Initiative
+    </div>
+    <h1 class="display-6 fw-bold text-dark mb-3">About MediNear AI</h1>
+    <p class="lead text-muted max-w-700 mx-auto" style="font-size: 1.05rem;">
+      An intelligent, hyper-local healthcare navigation platform bridging the gap between patients, verified medical practitioners, emergency hospitals, and 24/7 pharmacies across Siliguri and North Bengal.
+    </p>
+  </div>
+
+  <!-- Mission & Vision Cards -->
+  <div class="row g-4 mb-5">
+    <div class="col-md-6">
+      <div class="card h-100 border-0 shadow-sm rounded-4 p-4 bg-light">
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <div class="avatar-sm rounded-circle bg-teal text-white d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; background-color: var(--teal-primary, #0d9488);">
+            <i class="bi bi-compass fs-4 text-white"></i>
+          </div>
+          <h3 class="h5 fw-bold mb-0 text-dark">The Siliguri Healthcare Challenge</h3>
+        </div>
+        <p class="text-secondary mb-3" style="font-size: 0.93rem; line-height: 1.6;">
+          Siliguri acts as the medical gateway for over 4 million residents across Darjeeling, Jalpaiguri, Sikkim, lower Assam, and northern Bihar. Despite housing premier medical facilities like North Bengal Medical College &amp; Hospital (NBMCH) and specialized clinics on Sevoke Road and Hill Cart Road, patients routinely struggle with fragmented directory data, uncertain consultation hours, and critical delays during emergencies.
+        </p>
+        <div class="p-3 bg-white rounded-3 border text-muted" style="font-size: 0.85rem;">
+          <i class="bi bi-check-circle-fill text-success me-1"></i> <strong>Our Mission:</strong> Enable every citizen in Siliguri to discover the right doctor, locate available hospital beds, and find emergency medicines within minutes using intelligent location-aware technology.
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="card h-100 border-0 shadow-sm rounded-4 p-4 bg-light">
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <div class="avatar-sm rounded-circle d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; background-color: #0284c7;">
+            <i class="bi bi-cpu-fill fs-4 text-white"></i>
+          </div>
+          <h3 class="h5 fw-bold mb-0 text-dark">AI-Powered Clinical Navigation</h3>
+        </div>
+        <p class="text-secondary mb-3" style="font-size: 0.93rem; line-height: 1.6;">
+          Unlike static directories, MediNear AI incorporates a multilingual symptom triage engine supporting English, Hinglish, Bengali, and Hindi. It intelligently maps natural language patient queries (e.g. <em>"daant mein dard hai"</em> or <em>"bachche ke liye doctor"</em>) to clinical medical specialties, while safeguarding patients with instant emergency red-flag alerts directing them to 108 ambulance response and local trauma centers.
+        </p>
+        <div class="p-3 bg-white rounded-3 border text-muted" style="font-size: 0.85rem;">
+          <i class="bi bi-shield-check text-primary me-1"></i> <strong>Clinical Ethics:</strong> Designed strictly for healthcare navigation. MediNear AI never generates unvalidated medical diagnoses or automated drug prescriptions.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Technical Architecture & Innovation -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 p-md-5 mb-5 bg-white">
+    <div class="text-center mb-4">
+      <span class="badge bg-primary-subtle text-primary px-3 py-1 rounded-pill mb-2">Full-Stack Architecture</span>
+      <h2 class="h4 fw-bold">Built for Reliability, Speed &amp; Privacy</h2>
+      <p class="text-muted small">Designed and engineered as a high-performance Python Flask &amp; modern Web architecture.</p>
+    </div>
+
+    <div class="row g-4 text-center">
+      <div class="col-md-3 col-6">
+        <div class="p-3 rounded-3 bg-light h-100">
+          <i class="bi bi-geo-alt-fill text-danger fs-2 mb-2 d-block"></i>
+          <h5 class="fw-bold fs-6">Siliguri Geospatial Engine</h5>
+          <p class="text-muted small mb-0">Haversine spherical distance calculation with radius filtering (2km, 5km, 10km, 20km) across 10 key Siliguri localities.</p>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-6">
+        <div class="p-3 rounded-3 bg-light h-100">
+          <i class="bi bi-robot text-primary fs-2 mb-2 d-block"></i>
+          <h5 class="fw-bold fs-6">Multilingual AI Triage</h5>
+          <p class="text-muted small mb-0">Rule &amp; NLP specialty classification with emergency red-flag triggers and direct SQLite provider linking.</p>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-6">
+        <div class="p-3 rounded-3 bg-light h-100">
+          <i class="bi bi-calendar2-check-fill text-success fs-2 mb-2 d-block"></i>
+          <h5 class="fw-bold fs-6">Concurrency-Safe Bookings</h5>
+          <p class="text-muted small mb-0">Database-backed slot management with duplicate booking prevention and patient-isolated dashboard security.</p>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-6">
+        <div class="p-3 rounded-3 bg-light h-100">
+          <i class="bi bi-shield-lock-fill text-dark fs-2 mb-2 d-block"></i>
+          <h5 class="fw-bold fs-6">Enterprise Security</h5>
+          <p class="text-muted small mb-0">Flask-WTF CSRF protection, PBKDF2:SHA256 password hashing, and role-based access control for patients and admins.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Key Locality Coverage -->
+  <div class="row align-items-center g-4 mb-5">
+    <div class="col-lg-6">
+      <span class="badge bg-teal-subtle text-dark px-3 py-1 rounded-pill mb-2">Regional Presence</span>
+      <h3 class="h4 fw-bold mb-3">Serving Siliguri Urban &amp; Suburban Hubs</h3>
+      <p class="text-secondary" style="font-size: 0.92rem;">
+        MediNear AI is calibrated specifically for the terrain and medical ecosystem of Siliguri. Our directory and distance engine cover all primary residential and healthcare corridors:
+      </p>
+      <div class="row g-2">
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Sevoke Road (Medical Hub)</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Matigara &amp; City Centre</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Pradhan Nagar &amp; Junction</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Hill Cart Road</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Hakim Para &amp; College Para</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Sushrutanagar (NBMCH)</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Salugara &amp; Bhaktinagar</div></div>
+        <div class="col-6"><div class="p-2 border rounded-3 bg-light small"><i class="bi bi-pin-map text-primary"></i> Bagdogra Airport Corridor</div></div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="p-4 rounded-4 text-white shadow-sm" style="background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);">
+        <h4 class="fw-bold mb-3"><i class="bi bi-award"></i> Academic &amp; Startup Vision</h4>
+        <p class="mb-3 text-white-50" style="font-size: 0.92rem;">
+          Developed as a 3rd Year B.Tech Computer Science and Engineering (Artificial Intelligence &amp; Machine Learning) capstone project. The project exemplifies how applied machine learning, localized GIS data, and modern web engineering can solve real-world healthcare disparities in Tier-2 Indian metropolitan clusters.
+        </p>
+        <div class="d-flex gap-3 flex-wrap">
+          <a href="{{ url_for('doctors') }}" class="btn btn-light text-dark fw-bold btn-sm px-3">
+            <i class="bi bi-search"></i> Explore Doctors
+          </a>
+          <a href="{{ url_for('ai_assistant') }}" class="btn btn-outline-light btn-sm px-3">
+            <i class="bi bi-stars"></i> Test AI Assistant
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -63,6 +63,13 @@
         <i class="bi bi-telephone-plus-fill"></i> Ambulance: 108
       </a>
 
+      <!-- Siliguri Location Selector Pill -->
+      <div class="location-nav-pill ms-2 d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill bg-light border" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#changeLocationModal" title="Change Location in Siliguri">
+        <i class="bi bi-geo-alt-fill text-danger"></i>
+        <span class="current-location-text fw-semibold text-dark" style="font-size: 0.82rem;">Sevoke Road, Siliguri</span>
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">Change</span>
+      </div>
+
       <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent" aria-controls="navbarContent" aria-expanded="false" aria-label="Toggle navigation">
         <i class="bi bi-list fs-2 text-dark"></i>
       </button>
@@ -75,8 +82,18 @@
             </a>
           </li>
           <li class="nav-item">
+            <a class="nav-link {% if active_page == 'medicines' %}active{% endif %}" href="{{ url_for('medicines') }}">
+              <i class="bi bi-bag-plus-fill text-success"></i> Medicines
+            </a>
+          </li>
+          <li class="nav-item">
             <a class="nav-link {% if active_page == 'doctors' %}active{% endif %}" href="{{ url_for('doctors') }}">
-              <i class="bi bi-person-badge"></i> Find Doctors
+              <i class="bi bi-person-badge"></i> Doctors
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="nav-link {% if active_page == 'lab_tests' %}active{% endif %}" href="{{ url_for('lab_tests') }}">
+              <i class="bi bi-clipboard2-pulse text-info"></i> Lab Tests
             </a>
           </li>
           <li class="nav-item">
@@ -97,10 +114,40 @@
         </ul>
 
         <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
+          <!-- Cart Quick-Access Button with Live Badge -->
+          <a href="{{ url_for('cart_view') }}" class="btn btn-light btn-sm position-relative border" id="navCartBtn" title="Medicine Cart">
+            <i class="bi bi-cart3 fs-6 text-dark"></i>
+            {% if cart_count and cart_count > 0 %}
+              <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="navCartBadge">
+                {{ cart_count }}
+              </span>
+            {% endif %}
+          </a>
+
+          <!-- In-App Notifications -->
+          {% if current_user %}
+            <a href="{{ url_for('notifications_view') }}" class="btn btn-light btn-sm position-relative border" title="Notifications">
+              <i class="bi bi-bell fs-6 text-dark"></i>
+              {% if unread_notifications_count and unread_notifications_count > 0 %}
+                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                  {{ unread_notifications_count }}
+                </span>
+              {% endif %}
+            </a>
+          {% endif %}
+
           {% if current_user %}
             {% if current_user.role == 'admin' %}
               <a href="{{ url_for('admin') }}" class="btn btn-warning btn-sm text-dark fw-semibold" title="Administrator Console">
                 <i class="bi bi-shield-shaded"></i> Admin
+              </a>
+            {% elif current_user.role == 'pharmacy_staff' %}
+              <a href="{{ url_for('pharmacy_dashboard') }}" class="btn btn-primary-teal btn-sm" title="Pharmacy Partner Console">
+                <i class="bi bi-shop"></i> Pharmacy
+              </a>
+            {% elif current_user.role == 'delivery_operator' %}
+              <a href="{{ url_for('delivery_dashboard') }}" class="btn btn-info btn-sm text-white" title="Delivery Rider Console">
+                <i class="bi bi-bicycle"></i> Rider
               </a>
             {% endif %}
             <a href="{{ url_for('dashboard') }}" class="btn btn-outline-teal btn-sm" title="Patient Dashboard">
@@ -110,9 +157,6 @@
               <i class="bi bi-box-arrow-right"></i>
             </a>
           {% else %}
-            <a href="{{ url_for('dashboard') }}" class="btn btn-outline-teal btn-sm" title="Patient Dashboard">
-              <i class="bi bi-calendar2-check"></i> Dashboard
-            </a>
             <a href="{{ url_for('login') }}" class="btn btn-primary-teal btn-sm" title="Sign In or Register">
               <i class="bi bi-box-arrow-in-right"></i> Sign In
             </a>
@@ -209,9 +253,10 @@
       <div class="d-flex flex-column flex-sm-row justify-content-between align-items-center pt-4 mt-4 border-top border-secondary border-opacity-25 text-white-50" style="font-size: 0.82rem;">
         <div>&copy; 2026 MediNear AI. All rights reserved.</div>
         <div class="d-flex gap-3 mt-2 mt-sm-0">
-          <a href="#" class="text-white-50">Privacy Policy</a>
-          <a href="#" class="text-white-50">Terms of Service</a>
-          <a href="#" class="text-white-50">Medical Verification Standards</a>
+          <a href="{{ url_for('privacy') }}" class="text-white-50">Privacy Policy</a>
+          <a href="{{ url_for('disclaimer') }}" class="text-white-50">Medical Disclaimer</a>
+          <a href="{{ url_for('about') }}" class="text-white-50">About Project</a>
+          <a href="{{ url_for('contact') }}" class="text-white-50">Contact Us</a>
         </div>
       </div>
     </div>
@@ -226,5 +271,35 @@
   <!-- MediNear Main Global Script -->
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
   {% block scripts %}{% endblock %}
+
+  <!-- Sticky Quick-Commerce Cart Summary Bar -->
+  {% if cart_count and cart_count > 0 and active_page not in ['cart', 'checkout'] %}
+  <div class="sticky-cart-summary shadow-lg py-2 px-3 d-flex align-items-center justify-content-between" id="stickyCartBar">
+    <div class="container d-flex align-items-center justify-content-between">
+      <div class="d-flex align-items-center gap-2">
+        <div class="cart-pill-icon bg-primary text-white rounded-circle d-flex align-items-center justify-content-center shadow-sm" style="width: 38px; height: 38px;">
+          <i class="bi bi-cart-check-fill fs-5"></i>
+        </div>
+        <div>
+          <div class="fw-bold text-dark" style="font-size: 0.92rem;">
+            {{ cart_count }} item{% if cart_count > 1 %}s{% endif %} &bull; ₹{{ "%.2f"|format(cart_subtotal) }}
+          </div>
+          <div class="text-muted" style="font-size: 0.76rem;">
+            <i class="bi bi-geo-alt-fill text-danger"></i> Express delivery in Siliguri
+          </div>
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <a href="{{ url_for('cart_view') }}" class="btn btn-outline-teal btn-sm px-3">View Cart</a>
+        <a href="{{ url_for('checkout_view') }}" class="btn btn-primary-teal btn-sm px-3 fw-semibold">
+          Checkout <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Location Selection Modal (Shared) -->
+  {% include 'components/location_modal.html' %}
 </body>
 </html>

@@ -1,0 +1,337 @@
+{% extends 'base.html' %}
+
+{% block title %}Quick-Commerce Medicine Catalogue — MediNear AI Siliguri{% endblock %}
+
+{% block extra_css %}
+<style>
+  .med-filter-chip {
+    padding: 0.45rem 1rem;
+    border-radius: var(--radius-pill);
+    background-color: #FFFFFF;
+    border: 1px solid var(--border-color);
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-decoration: none;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    transition: var(--transition);
+  }
+  .med-filter-chip:hover, .med-filter-chip.active {
+    background-color: var(--primary);
+    color: #FFFFFF;
+    border-color: var(--primary);
+    box-shadow: 0 4px 12px rgba(8, 127, 140, 0.25);
+  }
+  .product-card {
+    background: #FFFFFF;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    transition: var(--transition);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    position: relative;
+  }
+  .product-card:hover {
+    border-color: var(--primary);
+    box-shadow: var(--shadow-hover);
+    transform: translateY(-4px);
+  }
+  .product-badge-discount {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: linear-gradient(135deg, #10B981, #059669);
+    color: #FFFFFF;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: var(--radius-pill);
+    z-index: 2;
+  }
+  .product-badge-rx {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background-color: #FEF3C7;
+    color: #B45309;
+    border: 1px solid #FCD34D;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: var(--radius-pill);
+    z-index: 2;
+  }
+  .product-img-box {
+    background-color: #F8FAFC;
+    height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    border-bottom: 1px solid #F1F5F9;
+  }
+  .product-img-box img {
+    max-height: 110px;
+    max-width: 100%;
+    object-fit: contain;
+    transition: transform 0.3s ease;
+  }
+  .product-card:hover .product-img-box img {
+    transform: scale(1.06);
+  }
+  .product-info {
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+  }
+  .product-category-text {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+  .product-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0.3rem 0;
+    line-height: 1.35;
+  }
+  .product-generic {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    margin-bottom: 0.4rem;
+  }
+  .product-pack {
+    font-size: 0.75rem;
+    color: #64748B;
+    background: #F1F5F9;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    display: inline-block;
+    margin-bottom: 0.75rem;
+  }
+  .product-pricing {
+    margin-top: auto;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .selling-price {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--text-primary);
+  }
+  .base-mrp {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Top Location & Super App Breadcrumb Strip -->
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+        <i class="bi bi-lightning-charge-fill"></i> Hyperlocal Quick-Commerce
+      </span>
+      <h1 class="h3 fw-bold mt-2 mb-1">Medicines & Healthcare Super-Store</h1>
+      <p class="text-muted small mb-0">Delivering genuine medicines across Siliguri in 35-45 minutes from verified licensed pharmacies.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Seeded Siliguri Catalog</span>
+    </div>
+  </div>
+
+  <!-- Search & Filter Controls -->
+  <div class="card border shadow-sm p-3 mb-4 rounded-3">
+    <form action="{{ url_for('medicines') }}" method="GET" class="row g-2 align-items-center">
+      <input type="hidden" name="category" value="{{ selected_category }}">
+      <div class="col-lg-6 col-md-5">
+        <div class="input-group">
+          <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+          <input type="text" name="query" class="form-control border-start-0 ps-0" placeholder="Search by medicine name, brand, or salt (e.g. Dolo, Paracetamol, Telma)..." value="{{ search_query }}">
+        </div>
+      </div>
+      <div class="col-lg-3 col-md-4">
+        <select name="sort" class="form-select" onchange="this.form.submit()">
+          <option value="popular" {% if sort_by == 'popular' %}selected{% endif %}>Sort: Featured & Popular</option>
+          <option value="price_asc" {% if sort_by == 'price_asc' %}selected{% endif %}>Price: Low to High</option>
+          <option value="price_desc" {% if sort_by == 'price_desc' %}selected{% endif %}>Price: High to Low</option>
+          <option value="discount" {% if sort_by == 'discount' %}selected{% endif %}>Highest Discount</option>
+        </select>
+      </div>
+      <div class="col-lg-3 col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary-teal flex-grow-1"><i class="bi bi-funnel"></i> Search</button>
+        {% if search_query or selected_category or prescription_only or in_stock_only %}
+          <a href="{{ url_for('medicines') }}" class="btn btn-light border text-danger" title="Clear Filters"><i class="bi bi-x-circle"></i></a>
+        {% endif %}
+      </div>
+      <div class="col-12 d-flex flex-wrap gap-3 pt-2 border-top mt-2" style="font-size: 0.85rem;">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="rx" value="1" id="filterRx" {% if prescription_only %}checked{% endif %} onchange="this.form.submit()">
+          <label class="form-check-label text-muted" for="filterRx">Prescription Required Only</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="in_stock" value="1" id="filterStock" {% if in_stock_only %}checked{% endif %} onchange="this.form.submit()">
+          <label class="form-check-label text-muted" for="filterStock">In Stock Only</label>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Horizontal Scrollable Category Pills -->
+  <div class="d-flex gap-2 overflow-auto pb-3 mb-4" style="scrollbar-width: thin;">
+    <a href="{{ url_for('medicines', query=search_query) }}" class="med-filter-chip {% if not selected_category %}active{% endif %}">
+      <i class="bi bi-grid-fill"></i> All Categories
+    </a>
+    {% for cat in categories %}
+      <a href="{{ url_for('medicines', category=cat, query=search_query) }}" class="med-filter-chip {% if selected_category == cat %}active{% endif %}">
+        {{ cat }}
+      </a>
+    {% endfor %}
+  </div>
+
+  <!-- Product Catalogue Grid -->
+  {% if products %}
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-3 mb-4">
+      {% for product in products %}
+        <div class="col">
+          <div class="product-card">
+            {% if product.discount_percent > 0 %}
+              <div class="product-badge-discount">{{ product.discount_percent }}% OFF</div>
+            {% endif %}
+            {% if product.is_prescription_required %}
+              <div class="product-badge-rx" title="Prescription Required"><i class="bi bi-file-earmark-medical"></i> Rx</div>
+            {% else %}
+              <div class="product-badge-rx bg-success-subtle text-success border-success-subtle" style="background:#E6F7F8; color:#087F8C; border-color:#B2EBF2;">OTC</div>
+            {% endif %}
+
+            <a href="{{ url_for('medicine_details', product_id=product.id) }}" class="text-decoration-none">
+              <div class="product-img-box">
+                <img src="{{ product.image_url }}" alt="{{ product.name }}" onerror="this.src='/static/images/doctor-placeholder.svg'">
+              </div>
+            </a>
+
+            <div class="product-info">
+              <span class="product-category-text">{{ product.category }}</span>
+              <a href="{{ url_for('medicine_details', product_id=product.id) }}" class="text-decoration-none">
+                <h2 class="product-title text-truncate">{{ product.name }}</h2>
+              </a>
+              <div class="product-generic text-truncate" title="{{ product.generic_name }}">{{ product.generic_name }}</div>
+              <div><span class="product-pack">{{ product.pack_size }} &bull; {{ product.brand }}</span></div>
+
+              <!-- Stock & Delivery Location Tag -->
+              <div class="mb-2" style="font-size: 0.75rem;">
+                {% if product.is_in_stock %}
+                  <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill"></i> In Stock in Siliguri</span>
+                {% else %}
+                  <span class="text-danger fw-semibold"><i class="bi bi-x-circle-fill"></i> Out of Stock</span>
+                {% endif %}
+              </div>
+
+              <!-- Pricing and Add to Cart Action -->
+              <div class="product-pricing">
+                <span class="selling-price">₹{{ "%.2f"|format(product.selling_price) }}</span>
+                {% if product.base_mrp > product.selling_price %}
+                  <span class="base-mrp">₹{{ "%.2f"|format(product.base_mrp) }}</span>
+                {% endif %}
+              </div>
+
+              {% if product.is_in_stock %}
+                <button type="button" class="btn btn-primary-teal btn-sm w-100 fw-semibold d-flex align-items-center justify-content-center gap-1 add-to-cart-btn" data-product-id="{{ product.id }}">
+                  <i class="bi bi-cart-plus"></i> Add to Cart
+                </button>
+              {% else %}
+                <button type="button" class="btn btn-secondary btn-sm w-100 disabled" disabled>Out of Stock</button>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <!-- Empty State -->
+    <div class="text-center py-5 bg-white rounded-4 border shadow-sm my-4">
+      <div class="fs-1 text-muted mb-2"><i class="bi bi-search"></i></div>
+      <h3 class="h5 fw-bold">No Medicines Found</h3>
+      <p class="text-muted small">We couldn't find any products matching your query in the Siliguri catalogue.</p>
+      <a href="{{ url_for('medicines') }}" class="btn btn-primary-teal btn-sm">View All Medicines</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll('.add-to-cart-btn').forEach(btn => {
+    btn.addEventListener('click', async function() {
+      const prodId = this.getAttribute('data-product-id');
+      const originalHtml = this.innerHTML;
+      this.innerHTML = '<span class="spinner-border spinner-border-sm" role="status"></span> Adding...';
+      this.disabled = true;
+
+      try {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        const res = await fetch('/api/cart/add', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({ product_id: parseInt(prodId), quantity: 1 })
+        });
+        const data = await res.json();
+        if (data.success) {
+          this.innerHTML = '<i class="bi bi-check2"></i> Added';
+          this.classList.remove('btn-primary-teal');
+          this.classList.add('btn-success');
+          setTimeout(() => {
+            this.innerHTML = originalHtml;
+            this.classList.remove('btn-success');
+            this.classList.add('btn-primary-teal');
+            this.disabled = false;
+          }, 1500);
+
+          // Update navbar badge if present
+          const badge = document.getElementById('navCartBadge');
+          if (badge) {
+            badge.innerText = data.cart_count;
+          } else {
+            const navBtn = document.getElementById('navCartBtn');
+            if (navBtn) {
+              const newBadge = document.createElement('span');
+              newBadge.id = 'navCartBadge';
+              newBadge.className = 'position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger';
+              newBadge.innerText = data.cart_count;
+              navBtn.appendChild(newBadge);
+            }
+          }
+          if (typeof showToast === 'function') {
+            showToast(data.message, 'success');
+          }
+        } else {
+          this.innerHTML = originalHtml;
+          this.disabled = false;
+          alert(data.message || 'Could not add product to cart.');
+        }
+      } catch (err) {
+        this.innerHTML = originalHtml;
+        this.disabled = false;
+        console.error('Cart add error:', err);
+      }
+    });
+  });
+</script>
+{% endblock %}

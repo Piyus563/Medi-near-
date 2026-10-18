@@ -1,45 +1,99 @@
+
+
 {% extends 'base.html' %}
 
-{% block title %}Emergency Hospitals &amp; Medical Centers — MediNear AI{% endblock %}
+{% block title %}Emergency Hospitals &amp; Medical Centers in Siliguri — MediNear AI{% endblock %}
+
+{% block extra_css %}
+<style>
+  .badge-sample-data {
+    background-color: #F1F5F9;
+    color: #475569;
+    border: 1px solid #CBD5E1;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="bg-white border-bottom py-4">
   <div class="container">
     <div class="row align-items-center mb-3">
       <div class="col-md-7">
-        <h1 class="h3 fw-bold mb-1">Nearby Hospitals &amp; Emergency Centers</h1>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="badge bg-danger-subtle text-danger border"><i class="bi bi-geo-alt-fill"></i> Siliguri &bull; North Bengal Region</span>
+          <span class="badge-sample-data"><i class="bi bi-shield-check"></i> Verified Demonstration Directory</span>
+        </div>
+        <h1 class="h3 fw-bold mb-1">Hospitals &amp; Emergency Trauma Centers in Siliguri</h1>
         <p class="text-muted mb-0" style="font-size: 0.95rem;">
-          Locate multi-specialty hospitals, 24/7 trauma wings, and critical care ICU centers with verified emergency contacts.
+          Locate multi-specialty hospitals, 24/7 trauma wings, and critical care ICU units across Siliguri and surrounding North Bengal corridors.
         </p>
       </div>
-      <div class="col-md-5 text-md-end mt-3 mt-md-0">
+      <div class="col-md-5 text-md-end mt-3 mt-md-0 d-flex gap-2 justify-content-md-end">
         <a href="tel:108" class="btn btn-danger btn-sm">
-          <i class="bi bi-telephone-fill"></i> Call Ambulance (108)
+          <i class="bi bi-telephone-fill"></i> Ambulance (108)
         </a>
+        <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="hospitalDetectBtn">
+          <i class="bi bi-crosshair"></i> Detect My Location
+        </button>
       </div>
     </div>
 
     <!-- Search & Filter Controls -->
-    <div class="row g-2 align-items-center">
-      <div class="col-lg-5 col-md-6">
+    <form id="hospitalsFilterForm" method="GET" action="{{ url_for('hospitals') }}" class="row g-2 align-items-center">
+      <input type="hidden" name="lat" id="hospFormLat" value="{{ user_lat or '' }}">
+      <input type="hidden" name="lng" id="hospFormLng" value="{{ user_lng or '' }}">
+
+      <!-- Keyword -->
+      <div class="col-lg-4 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-search icon"></i>
-          <input type="text" class="form-control" id="hospitalSearchInput" placeholder="Search hospital name, area, or facility (e.g. ICU)...">
+          <input type="text" class="form-control" name="q" id="hospitalSearchInput" value="{{ query or '' }}" placeholder="Hospital name, department (e.g. ICU, Trauma)...">
         </div>
       </div>
+
+      <!-- Locality -->
       <div class="col-lg-3 col-md-6">
         <div class="search-input-group">
           <i class="bi bi-geo-alt icon"></i>
-          <input type="text" class="form-control" id="hospitalCityFilter" placeholder="Filter by City / Locality">
+          <input list="hospLocalitiesList" type="text" class="form-control" name="locality" id="hospitalLocalityInput" value="{{ selected_locality or '' }}" placeholder="Siliguri Locality">
+          <datalist id="hospLocalitiesList">
+            {% for loc in siliguri_localities %}
+            <option value="{{ loc.name }}">{{ loc.name }}</option>
+            {% endfor %}
+          </datalist>
         </div>
       </div>
-      <div class="col-lg-4 col-md-12 d-flex gap-2">
-        <div class="btn-group w-100" role="group">
-          <button type="button" class="btn btn-outline-teal active" id="btnFilterAllHospitals">All Hospitals</button>
-          <button type="button" class="btn btn-outline-danger" id="btnFilter24x7">24/7 Emergency Only</button>
+
+      <!-- Radius Selector -->
+      <div class="col-lg-2 col-md-4 col-6">
+        <div class="search-input-group">
+          <i class="bi bi-compass icon"></i>
+          <select class="form-select radius-selector" name="radius" id="hospitalRadiusSelect">
+            <option value="">Any Radius</option>
+            {% for r in radius_options %}
+            <option value="{{ r }}" {% if (selected_radius|string) == (r|string) %}selected{% endif %}>{{ r }} km radius</option>
+            {% endfor %}
+          </select>
         </div>
       </div>
-    </div>
+
+      <!-- Submit & Reset -->
+      <div class="col-lg-3 col-md-8 col-6 d-flex gap-2">
+        <button type="submit" class="btn btn-primary-teal flex-grow-1">
+          <i class="bi bi-funnel"></i> Filter
+        </button>
+        <a href="{{ url_for('hospitals') }}" class="btn btn-outline-secondary" title="Reset all filters">
+          <i class="bi bi-arrow-counterclockwise"></i>
+        </a>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -48,14 +102,26 @@
   <div class="medinear-card p-3 mb-4">
     <div class="d-flex justify-content-between align-items-center mb-2 px-1">
       <div class="fw-semibold text-dark" style="font-size: 0.92rem;">
-        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Interactive Hospital &amp; Emergency Locator
+        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Interactive Siliguri Hospital &amp; Emergency Locator Map
       </div>
-      <div class="text-muted" style="font-size: 0.8rem;">
-        <i class="bi bi-info-circle"></i> Click any pin to view emergency details
+      <div class="text-muted small">
+        <i class="bi bi-info-circle"></i> Click any red pin to view ICU capacity &amp; direct emergency route
       </div>
     </div>
     <div class="map-card-container">
       <div id="healthcareMap"></div>
+    </div>
+  </div>
+
+  <!-- Result Count & Quick Toggles -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <span class="fw-bold fs-5 text-dark" id="hospitalResultsCount">{{ hospitals|length }}</span>
+      <span class="text-muted">hospital facilities in Siliguri region</span>
+    </div>
+    <div class="btn-group btn-group-sm" role="group">
+      <button type="button" class="btn btn-outline-teal active" id="btnFilterAllHospitals">All Facilities</button>
+      <button type="button" class="btn btn-outline-danger" id="btnFilter24x7"><i class="bi bi-shield-plus"></i> 24/7 Emergency Only</button>
     </div>
   </div>
 
@@ -64,6 +130,7 @@
     {% for hosp in hospitals %}
     <div class="col-lg-6 hospital-listing-item"
          data-name="{{ hosp.name|lower }}"
+         data-locality="{{ (hosp.locality or '')|lower }}"
          data-city="{{ hosp.city|lower }}"
          data-services="{{ hosp.services|join(' ')|lower }}"
          data-247="{{ 'true' if hosp.emergency_24x7 else 'false' }}"
@@ -72,7 +139,10 @@
       <div class="hospital-card">
         <div class="d-flex justify-content-between align-items-start mb-2">
           <div>
-            <span class="badge bg-light text-secondary border mb-1" style="font-size: 0.75rem;">{{ hosp.category }}</span>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span class="badge bg-light text-secondary border" style="font-size: 0.75rem;">{{ hosp.category }}</span>
+              <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Demonstration</span>
+            </div>
             <h3 class="h5 fw-bold text-dark mb-0">{{ hosp.name }}</h3>
           </div>
           {% if hosp.emergency_24x7 %}
@@ -81,11 +151,16 @@
         </div>
 
         <div class="text-muted mb-2" style="font-size: 0.85rem;">
-          <i class="bi bi-geo-alt-fill text-primary"></i> {{ hosp.address }}, {{ hosp.city }}
+          <i class="bi bi-geo-alt-fill text-danger"></i> {{ hosp.address }}, {{ hosp.locality }}, Siliguri
         </div>
 
         <div class="d-flex align-items-center gap-3 mb-2" style="font-size: 0.82rem;">
-          <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ hosp.distance_km }} km away</span>
+          <!-- Real-time Haversine Distance -->
+          {% if hospital_distances and hospital_distances.get(hosp.id) is not none %}
+            <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ "%.1f"|format(hospital_distances[hosp.id]) }} km away</span>
+          {% else %}
+            <span class="badge-distance"><i class="bi bi-pin-map"></i> {{ hosp.distance_km }} km away</span>
+          {% endif %}
           <span class="text-warning fw-semibold"><i class="bi bi-star-fill"></i> {{ hosp.rating }}</span>
           <span class="text-muted">&bull;</span>
           <span class="text-success fw-medium"><i class="bi bi-heart-pulse"></i> {{ hosp.icu_beds_available }} ICU Beds Active</span>
@@ -121,7 +196,8 @@
             <button type="button" class="btn btn-outline-secondary btn-sm btn-center-hospital-map" data-lat="{{ hosp.latitude }}" data-lng="{{ hosp.longitude }}" data-title="{{ hosp.name }}">
               <i class="bi bi-crosshair"></i> Focus on Map
             </button>
-            <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={{ hosp.latitude }}%2C{{ hosp.longitude }}" target="_blank" rel="noopener" class="btn btn-outline-teal btn-sm">
+            <!-- OpenStreetMap Turn-by-Turn Route Link -->
+            <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route={% if user_lat and user_lng %}{{ user_lat }}%2C{{ user_lng }}{% else %}26.7271%2C88.4312{% endif %}%3B{{ hosp.latitude }}%2C{{ hosp.longitude }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-teal btn-sm">
               <i class="bi bi-signpost-2"></i> Directions
             </a>
           </div>
@@ -132,17 +208,17 @@
   </div>
 
   <!-- Empty State -->
-  <div id="noHospitalsFound" class="empty-state-box mt-4 d-none">
+  <div id="noHospitalsFound" class="empty-state-box mt-4 {% if hospitals|length > 0 %}d-none{% endif %}">
     <div class="empty-state-icon text-danger bg-danger-subtle">
       <i class="bi bi-hospital"></i>
     </div>
     <h3 class="empty-state-title">No Hospitals Matching Criteria</h3>
     <p class="empty-state-desc">
-      Try searching a broader area or resetting the 24/7 emergency filter.
+      Try selecting a larger search radius (e.g. 20 km) or resetting the 24/7 emergency filter.
     </p>
-    <button type="button" class="btn btn-primary-teal" id="resetHospitalFiltersBtn">
+    <a href="{{ url_for('hospitals') }}" class="btn btn-primary-teal" id="resetHospitalFiltersBtn">
       Reset Hospital Filters
-    </button>
+    </a>
   </div>
 </div>
 {% endblock %}
@@ -152,18 +228,30 @@
 document.addEventListener('DOMContentLoaded', () => {
   let map;
   const hospitalMarkers = [];
+  const siliguriCenter = [26.7271, 88.4312];
 
-  // Initialize Leaflet Map with all hospitals
+  // Initialize Leaflet Map centered on Siliguri
   const mapContainer = document.getElementById('healthcareMap');
   if (mapContainer && typeof L !== 'undefined') {
-    // Center at first hospital or default Delhi/NCR
-    map = L.map('healthcareMap').setView([28.5284, 77.2917], 11);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    map = L.map('healthcareMap').setView(siliguriCenter, 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
     const items = document.querySelectorAll('.hospital-listing-item');
     const bounds = [];
+
+    // Custom Hospital Pin Icon
+    const hospitalIcon = L.divIcon({
+      className: 'custom-hosp-pin',
+      html: `<div style="background-color: #EF4444; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; border: 2px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.3); font-size: 14px;">
+               <i class="fa-solid fa-hospital"></i>
+             </div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+      popupAnchor: [0, -17]
+    });
 
     items.forEach(item => {
       const lat = parseFloat(item.getAttribute('data-lat'));
@@ -173,13 +261,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const contact = item.querySelector('.emergency-contact-phone')?.textContent || '';
 
       if (!isNaN(lat) && !isNaN(lng)) {
-        const marker = L.marker([lat, lng]).addTo(map);
+        const routeUrl = `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${siliguriCenter[0]}%2C${siliguriCenter[1]}%3B${lat}%2C${lng}`;
+        const marker = L.marker([lat, lng], { icon: hospitalIcon }).addTo(map);
         marker.bindPopup(`
-          <div class="custom-map-popup">
+          <div class="custom-map-popup" style="min-width: 220px;">
             <span class="badge bg-danger mb-1">Emergency Hospital</span>
-            <h6>${name}</h6>
-            <div class="text-muted mb-2">${addr}</div>
-            <div class="text-danger fw-bold"><i class="bi bi-telephone-fill"></i> ${contact}</div>
+            <h6 class="fw-bold mb-1">${name}</h6>
+            <div class="text-muted small mb-2">${addr}</div>
+            <div class="text-danger fw-bold mb-2"><i class="bi bi-telephone-fill"></i> ${contact}</div>
+            <a href="${routeUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-danger btn-sm text-white py-1 w-100">
+              <i class="bi bi-cursor-fill"></i> Get Emergency Route
+            </a>
           </div>
         `);
         hospitalMarkers.push({ lat, lng, marker, name });
@@ -199,41 +291,40 @@ document.addEventListener('DOMContentLoaded', () => {
       const lng = parseFloat(btn.getAttribute('data-lng'));
       if (map && !isNaN(lat) && !isNaN(lng)) {
         map.flyTo([lat, lng], 15, { duration: 1.2 });
-        // Scroll to map
         mapContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        // Find and open popup
         const match = hospitalMarkers.find(m => Math.abs(m.lat - lat) < 0.0001 && Math.abs(m.lng - lng) < 0.0001);
         if (match) match.marker.openPopup();
       }
     });
   });
 
-  // Client-side search and filters
+  // Client-side quick filter
   const searchInput = document.getElementById('hospitalSearchInput');
-  const cityInput = document.getElementById('hospitalCityFilter');
+  const localityInput = document.getElementById('hospitalLocalityInput');
   const btnFilterAll = document.getElementById('btnFilterAllHospitals');
   const btnFilter24x7 = document.getElementById('btnFilter24x7');
   const items = Array.from(document.querySelectorAll('.hospital-listing-item'));
   const emptyState = document.getElementById('noHospitalsFound');
+  const resultsCount = document.getElementById('hospitalResultsCount');
 
   let filter24x7Only = false;
 
   function filterHospitals() {
     const q = (searchInput?.value || '').trim().toLowerCase();
-    const city = (cityInput?.value || '').trim().toLowerCase();
+    const loc = (localityInput?.value || '').trim().toLowerCase();
 
     let visible = 0;
     items.forEach(item => {
       const name = item.getAttribute('data-name') || '';
       const srv = item.getAttribute('data-services') || '';
-      const hCity = item.getAttribute('data-city') || '';
+      const itemLoc = item.getAttribute('data-locality') || '';
       const is24x7 = item.getAttribute('data-247') === 'true';
 
       const matchQ = !q || name.includes(q) || srv.includes(q);
-      const matchCity = !city || hCity.includes(city);
+      const matchLoc = !loc || itemLoc.includes(loc);
       const match24x7 = !filter24x7Only || is24x7;
 
-      if (matchQ && matchCity && match24x7) {
+      if (matchQ && matchLoc && match24x7) {
         item.classList.remove('d-none');
         visible++;
       } else {
@@ -241,6 +332,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    if (resultsCount) resultsCount.textContent = visible;
     if (emptyState) {
       if (visible === 0) emptyState.classList.remove('d-none');
       else emptyState.classList.add('d-none');
@@ -248,7 +340,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (searchInput) searchInput.addEventListener('input', filterHospitals);
-  if (cityInput) cityInput.addEventListener('input', filterHospitals);
+  if (localityInput) localityInput.addEventListener('input', filterHospitals);
 
   if (btnFilterAll && btnFilter24x7) {
     btnFilterAll.addEventListener('click', () => {
@@ -266,15 +358,19 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const resetBtn = document.getElementById('resetHospitalFiltersBtn');
-  if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
-      if (searchInput) searchInput.value = '';
-      if (cityInput) cityInput.value = '';
-      filter24x7Only = false;
-      btnFilterAll?.classList.add('active');
-      btnFilter24x7?.classList.remove('active');
-      filterHospitals();
+  // Detect location button
+  const hospDetectBtn = document.getElementById('hospitalDetectBtn');
+  if (hospDetectBtn) {
+    hospDetectBtn.addEventListener('click', () => {
+      if (window.MediNearLocation) {
+        window.MediNearLocation.detect((loc) => {
+          const latEl = document.getElementById('hospFormLat');
+          const lngEl = document.getElementById('hospFormLng');
+          if (latEl) latEl.value = loc.lat;
+          if (lngEl) lngEl.value = loc.lng;
+          document.getElementById('hospitalsFilterForm').submit();
+        });
+      }
     });
   }
 });

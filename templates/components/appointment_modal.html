@@ -41,7 +41,7 @@
               <label for="patientNameInput" class="form-label fw-semibold text-dark" style="font-size: 0.9rem;">
                 Patient Full Name <span class="text-danger">*</span>
               </label>
-              <input type="text" class="form-control" id="patientNameInput" name="patient_name" placeholder="e.g. Rahul Sharma" required>
+              <input type="text" class="form-control" id="patientNameInput" name="patient_name" value="{{ current_user.name if current_user else '' }}" placeholder="e.g. Rahul Sharma" required>
               <div class="invalid-feedback">Please enter the patient's full name.</div>
             </div>
 
@@ -52,7 +52,7 @@
               </label>
               <div class="input-group">
                 <span class="input-group-text bg-light text-muted">+91</span>
-                <input type="tel" class="form-control" id="patientPhoneInput" name="patient_phone" placeholder="98765 43210" pattern="[0-9]{10}" required>
+                <input type="tel" class="form-control" id="patientPhoneInput" name="patient_phone" value="{{ current_user.phone if current_user and current_user.phone else '' }}" placeholder="98765 43210" pattern="[0-9]{10}" required>
               </div>
               <div class="invalid-feedback">Please enter a valid 10-digit mobile number.</div>
             </div>
@@ -62,7 +62,7 @@
               <label for="patientEmailInput" class="form-label fw-semibold text-dark" style="font-size: 0.9rem;">
                 Email Address (For receipt)
               </label>
-              <input type="email" class="form-control" id="patientEmailInput" name="patient_email" placeholder="name@example.com">
+              <input type="email" class="form-control" id="patientEmailInput" name="patient_email" value="{{ current_user.email if current_user else '' }}" placeholder="name@example.com">
             </div>
 
             <!-- Consultation Type -->
@@ -120,7 +120,7 @@
           <!-- Disclaimer / Submission Note -->
           <div class="alert alert-light border mt-3 mb-0 py-2 px-3 text-muted" style="font-size: 0.8rem;">
             <i class="bi bi-shield-check text-primary me-1"></i>
-            <strong>Data Privacy Note:</strong> Your appointment request is routed directly to the provider's desk. This prototype records requests temporarily in session data for demonstration purposes.
+            <strong>Data Privacy Note:</strong> Your appointment request is saved directly to the MediNear SQLite database, tied to your patient account, and synced with the doctor's queue.
           </div>
 
           <div class="modal-footer border-0 px-0 pb-0 pt-3 mt-3 d-flex justify-content-between">
