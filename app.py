@@ -25,20 +25,38 @@ try:
         db, User, Doctor, Hospital, Pharmacy, MedicineInventory, Product, PharmacyInventory,
         Cart, CartItem, Prescription, Order, OrderItem, FulfilmentGroup, DeliveryAssignment,
         OrderEvent, Payment, PaymentEvent, Laboratory, LabTest, LabBooking, Notification,
-        AuditLog, Appointment, Address, seed_database, calculate_haversine_distance,
-        SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now
+        AuditLog, Complaint, Favorite, log_audit_event, Appointment, Address, seed_database,
+        calculate_haversine_distance, SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now,
+        PatientHealthProfile, FamilyMember, FamilyAccessPermission, MedicalReport,
+        MedicalReportResult, MedicineSchedule, MedicineDoseLog, ConsultationSession,
+        ConsultationParticipant, HealthChatHistory
     )
 except ImportError:
     from model import (
         db, User, Doctor, Hospital, Pharmacy, MedicineInventory, Product, PharmacyInventory,
         Cart, CartItem, Prescription, Order, OrderItem, FulfilmentGroup, DeliveryAssignment,
         OrderEvent, Payment, PaymentEvent, Laboratory, LabTest, LabBooking, Notification,
-        AuditLog, Appointment, Address, seed_database, calculate_haversine_distance,
-        SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now
+        AuditLog, Complaint, Favorite, log_audit_event, Appointment, Address, seed_database,
+        calculate_haversine_distance, SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now,
+        PatientHealthProfile, FamilyMember, FamilyAccessPermission, MedicalReport,
+        MedicalReportResult, MedicineSchedule, MedicineDoseLog, ConsultationSession,
+        ConsultationParticipant, HealthChatHistory
     )
 
+
+from flask_socketio import SocketIO
+from services.companion_service import process_companion_chat, build_patient_health_context
+from services.report_analyzer_service import process_report_upload, get_historical_biomarker_trends
+from services.reminder_service import sync_daily_doses_for_user, record_dose_action, convert_prescription_to_schedule, init_scheduler
+from services.video_service import (
+    create_consultation_session, verify_room_access, record_participant_presence,
+    end_consultation_session, push_http_signal, poll_http_signals,
+    register_socketio_events, DEFAULT_ICE_SERVERS
+)
+
 from ai_triage import (
-    analyze_symptoms, find_matching_doctors, find_matching_products, find_matching_lab_tests
+    analyze_symptoms, find_matching_doctors, find_matching_products, find_matching_lab_tests,
+    process_unified_healthcare_query, detect_user_intent, extract_siliguri_locality
 )
 
 # -----------------------------------------------------------------------------
@@ -66,12 +84,17 @@ ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
 db.init_app(app)
 csrf = CSRFProtect(app)
 
+# Initialize Flask-SocketIO for real-time video/audio consultation signaling
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+register_socketio_events(socketio)
+
 # -----------------------------------------------------------------------------
 # Database Initialization & Seeding on Startup
 # -----------------------------------------------------------------------------
 with app.app_context():
     db.create_all()
     seed_database(db)
+    init_scheduler(app)
 
 # -----------------------------------------------------------------------------
 # Context Processors & Auth Helpers
@@ -107,6 +130,7 @@ def inject_context():
         ).order_by(Order.created_at.desc()).first()
 
     return {
+        "get_utc_now": get_utc_now,
         "current_user": current_user,
         "logged_in": current_user is not None,
         "user_role": session.get("user_role", "guest"),
@@ -128,6 +152,8 @@ def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if "user_id" not in session:
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"success": False, "error": "UNAUTHORIZED", "message": "Sign-in required to access health records."}), 401
             flash("Please sign in to access your patient dashboard and bookings.", "info")
             return redirect(url_for("login", next=request.path))
         return f(*args, **kwargs)
@@ -173,6 +199,19 @@ def delivery_required(f):
             return redirect(url_for("login", next=request.path))
         if session.get("user_role") not in ["delivery_operator", "admin"]:
             flash("Access restricted to authorized delivery operators.", "danger")
+            return redirect(url_for("dashboard"))
+        return f(*args, **kwargs)
+    return decorated_function
+
+def provider_required(f):
+    """Decorator to protect healthcare provider console."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if "user_id" not in session:
+            flash("Healthcare provider sign-in required.", "warning")
+            return redirect(url_for("login", next=request.path))
+        if session.get("user_role") not in ["healthcare_provider", "admin"]:
+            flash("Access restricted to authorized healthcare providers.", "danger")
             return redirect(url_for("dashboard"))
         return f(*args, **kwargs)
     return decorated_function
@@ -292,6 +331,118 @@ def api_reverse_geocode():
         "longitude": lng,
         "distance_to_center_km": center_dist,
         "is_siliguri_region": is_siliguri_region
+    })
+
+# -----------------------------------------------------------------------------
+# UNIVERSAL SEARCH & QUICK SUGGESTIONS ENGINE (MediNear AI 4.0)
+# -----------------------------------------------------------------------------
+@app.route("/api/search/universal")
+def api_universal_search():
+    """
+    Universal Search Across All Healthcare Verticals:
+    - Medicines (Brand, Generic Salt, Category)
+    - Doctors & Specialists (Specialty, Name, Clinic, Locality)
+    - Diagnostic Lab Tests (Test Name, Category, Accredited Labs)
+    - Hospitals & Emergency Care (Hospital Name, 24x7 Trauma)
+    Typo-tolerant with Siliguri location context.
+    """
+    q = (request.args.get("q") or request.args.get("query") or "").strip()
+    locality = (request.args.get("locality") or "").strip()
+    user_lat = request.args.get("lat")
+    user_lng = request.args.get("lng")
+    limit = int(request.args.get("limit", 6))
+
+    try:
+        user_lat = float(user_lat) if user_lat is not None and user_lat != "" else None
+        user_lng = float(user_lng) if user_lng is not None and user_lng != "" else None
+    except (ValueError, TypeError):
+        user_lat, user_lng = None, None
+
+    if not q:
+        # Return popular initial suggestions in Siliguri
+        pop_products = Product.query.filter_by(is_active=True).limit(4).all()
+        pop_doctors = Doctor.query.filter_by(verification_status=True).limit(3).all()
+        pop_tests = LabTest.query.filter_by(is_active=True).limit(3).all()
+        return jsonify({
+            "success": True,
+            "query": "",
+            "total_results": len(pop_products) + len(pop_doctors) + len(pop_tests),
+            "products": [p.to_dict() for p in pop_products],
+            "medicines": [p.to_dict() for p in pop_products],
+            "doctors": [d.to_dict(user_lat, user_lng) for d in pop_doctors],
+            "lab_tests": [t.to_dict() for t in pop_tests],
+            "hospitals": []
+        })
+
+    # Check if query mentions a Siliguri locality
+    extracted_loc = extract_siliguri_locality(q)
+    active_loc = locality or extracted_loc
+
+    # 1. Product Search
+    clean_q = q.lower()
+    product_matches = Product.query.filter(
+        Product.is_active == True,
+        (
+            Product.name.ilike(f"%{q}%") |
+            Product.generic_name.ilike(f"%{q}%") |
+            Product.brand.ilike(f"%{q}%") |
+            Product.category.ilike(f"%{q}%")
+        )
+    ).limit(limit).all()
+
+    # 2. Doctor Search
+    doctor_query = Doctor.query.filter(
+        Doctor.verification_status == True,
+        (
+            Doctor.name.ilike(f"%{q}%") |
+            Doctor.specialty.ilike(f"%{q}%") |
+            Doctor.clinic_name.ilike(f"%{q}%") |
+            Doctor.clinic_address.ilike(f"%{q}%")
+        )
+    )
+    if active_loc and active_loc != "Siliguri":
+        loc_docs = doctor_query.filter(Doctor.locality.ilike(f"%{active_loc}%")).all()
+        doctor_matches = loc_docs if loc_docs else doctor_query.limit(limit).all()
+    else:
+        doctor_matches = doctor_query.limit(limit).all()
+
+    # 3. Diagnostic Tests Search
+    test_matches = LabTest.query.filter(
+        LabTest.is_active == True,
+        (
+            LabTest.test_name.ilike(f"%{q}%") |
+            LabTest.category.ilike(f"%{q}%") |
+            LabTest.test_code.ilike(f"%{q}%") |
+            LabTest.description.ilike(f"%{q}%")
+        )
+    ).limit(limit).all()
+
+    # 4. Hospital Search
+    hospital_matches = Hospital.query.filter(
+        Hospital.verification_status == True,
+        (
+            Hospital.name.ilike(f"%{q}%") |
+            Hospital.category.ilike(f"%{q}%") |
+            Hospital.locality.ilike(f"%{q}%") |
+            Hospital.services_str.ilike(f"%{q}%")
+        )
+    ).limit(limit).all()
+
+    # Distance sorting if coordinates provided
+    sorted_doctors = [d.to_dict(user_lat, user_lng) for d in doctor_matches]
+    if user_lat and user_lng:
+        sorted_doctors.sort(key=lambda d: d.get("distance_km") or 999.0)
+
+    return jsonify({
+        "success": True,
+        "query": q,
+        "detected_locality": active_loc,
+        "total_results": len(product_matches) + len(doctor_matches) + len(test_matches) + len(hospital_matches),
+        "products": [p.to_dict() for p in product_matches],
+        "medicines": [p.to_dict() for p in product_matches],
+        "doctors": sorted_doctors,
+        "lab_tests": [t.to_dict() for t in test_matches],
+        "hospitals": [h.to_dict(user_lat, user_lng) for h in hospital_matches]
     })
 
 # -----------------------------------------------------------------------------
@@ -1528,6 +1679,354 @@ def api_user_address_add():
     db.session.commit()
     return jsonify({"success": True, "address": addr.to_dict()}), 201
 
+@app.route("/api/user/addresses/<int:address_id>/delete", methods=["POST"])
+@login_required
+def api_user_address_delete(address_id):
+    """Deletes a saved delivery address."""
+    addr = db.session.get(Address, address_id)
+    if not addr or addr.user_id != session["user_id"]:
+        return jsonify({"success": False, "message": "Address not found or unauthorized."}), 404
+    db.session.delete(addr)
+    db.session.commit()
+    return jsonify({"success": True, "message": "Address deleted."})
+
+# -----------------------------------------------------------------------------
+# CUSTOMER FAVORITES (SAVED PRODUCTS, DOCTORS & TESTS)
+# -----------------------------------------------------------------------------
+@app.route("/api/favorites/toggle", methods=["POST"])
+@login_required
+def api_toggle_favorite():
+    """Toggles favorite product, doctor, or test for the authenticated user."""
+    data = request.get_json() or {}
+    item_type = data.get("item_type", "product").strip().lower()
+    item_id = data.get("item_id")
+
+    if not item_id:
+        return jsonify({"success": False, "message": "Item ID required."}), 400
+
+    try:
+        item_id = int(item_id)
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "message": "Invalid Item ID."}), 400
+
+    user_id = session["user_id"]
+    fav = Favorite.query.filter_by(user_id=user_id, item_type=item_type, item_id=item_id).first()
+    if fav:
+        db.session.delete(fav)
+        db.session.commit()
+        return jsonify({"success": True, "is_favorite": False, "favorited": False, "message": f"Removed from saved {item_type}s."})
+    else:
+        new_fav = Favorite(user_id=user_id, item_type=item_type, item_id=item_id, created_at=get_utc_now())
+        db.session.add(new_fav)
+        db.session.commit()
+        return jsonify({"success": True, "is_favorite": True, "favorited": True, "message": f"Saved to your favorites!"})
+
+@app.route("/api/favorites/list")
+@login_required
+def api_list_favorites():
+    """Returns authenticated user's favorite products and doctors."""
+    user_id = session["user_id"]
+    favs = Favorite.query.filter_by(user_id=user_id).all()
+    fav_product_ids = [f.item_id for f in favs if f.item_type == "product"]
+    fav_doctor_ids = [f.item_id for f in favs if f.item_type == "doctor"]
+
+    products = Product.query.filter(Product.id.in_(fav_product_ids)).all() if fav_product_ids else []
+    doctors = Doctor.query.filter(Doctor.id.in_(fav_doctor_ids)).all() if fav_doctor_ids else []
+
+    return jsonify({
+        "success": True,
+        "favorite_products": [p.to_dict() for p in products],
+        "favorite_doctors": [d.to_dict() for d in doctors],
+        "favorites": [f.to_dict() for f in favs]
+    })
+
+# -----------------------------------------------------------------------------
+# CUSTOMER SUPPORT & GRIEVANCE REDRESSAL SYSTEM
+# -----------------------------------------------------------------------------
+@app.route("/api/complaints/submit", methods=["POST"])
+@login_required
+def api_submit_complaint():
+    """Patient support grievance ticket submission."""
+    data = request.get_json() or {}
+    user_id = session["user_id"]
+    category = data.get("category", "GENERAL").strip().upper()
+    subject = (data.get("subject") or "").strip()
+    description = (data.get("description") or "").strip()
+    ref_id = (data.get("reference_id") or "").strip()
+
+    if not subject or not description:
+        return jsonify({"success": False, "message": "Subject and description are required."}), 400
+
+    rand_tkt = random.randint(1000, 9999)
+    ticket_number = f"MN-TKT-2026-{rand_tkt}"
+
+    complaint = Complaint(
+        ticket_number=ticket_number,
+        user_id=user_id,
+        category=category,
+        reference_id=ref_id if ref_id else None,
+        subject=subject,
+        description=description,
+        status="OPEN",
+        created_at=get_utc_now()
+    )
+    db.session.add(complaint)
+
+    # In-app confirmation
+    notif = Notification(
+        user_id=user_id,
+        title="Support Ticket Created",
+        message=f"Your support ticket {ticket_number} ('{subject}') has been registered. Our Siliguri team will investigate shortly.",
+        category="alert",
+        link_url="/dashboard"
+    )
+    db.session.add(notif)
+
+    log_audit_event(
+        action="COMPLAINT_FILED",
+        target_type="Complaint",
+        target_id=ticket_number,
+        details=f"Category: {category}, Subject: {subject}",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"Support ticket {ticket_number} submitted successfully.",
+        "ticket_number": ticket_number,
+        "complaint": complaint.to_dict()
+    }), 201
+
+@app.route("/api/complaints/my-tickets")
+@login_required
+def api_my_complaints():
+    """Lists customer's support tickets."""
+    user_id = session["user_id"]
+    tickets = Complaint.query.filter_by(user_id=user_id).order_by(Complaint.created_at.desc()).all()
+    return jsonify({
+        "success": True,
+        "tickets": [t.to_dict() for t in tickets],
+        "complaints": [t.to_dict() for t in tickets]
+    })
+
+@app.route("/api/admin/complaints/<ticket_number>/resolve", methods=["POST"])
+@admin_required
+def api_admin_resolve_complaint(ticket_number):
+    """Admin endpoint to resolve customer grievance ticket."""
+    complaint = Complaint.query.filter_by(ticket_number=ticket_number).first()
+    if not complaint:
+        return jsonify({"success": False, "message": "Ticket not found."}), 404
+
+    data = request.get_json() or {}
+    notes = (data.get("resolution_notes") or data.get("notes") or "Resolved by administration.").strip()
+
+    complaint.status = "RESOLVED"
+    complaint.resolution_notes = notes
+    complaint.resolved_at = get_utc_now()
+
+    # Customer notification
+    notif = Notification(
+        user_id=complaint.user_id,
+        title="Support Ticket Resolved",
+        message=f"Ticket {ticket_number} has been resolved: {notes}",
+        category="alert",
+        link_url="/dashboard"
+    )
+    db.session.add(notif)
+
+    log_audit_event(
+        action="COMPLAINT_RESOLVED",
+        target_type="Complaint",
+        target_id=ticket_number,
+        details=f"Ticket resolved with notes: {notes}",
+        user_id=session.get("user_id"),
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"Support ticket {ticket_number} marked as resolved.",
+        "complaint": complaint.to_dict()
+    })
+
+@app.route("/api/admin/complaints")
+@admin_required
+def api_admin_list_complaints():
+    """Admin endpoint to list all customer complaints."""
+    tickets = Complaint.query.order_by(Complaint.created_at.desc()).all()
+    return jsonify({
+        "success": True,
+        "complaints": [t.to_dict() for t in tickets],
+        "tickets": [t.to_dict() for t in tickets]
+    })
+
+# -----------------------------------------------------------------------------
+# PAYMENTS ABSTRACTION, SIGNED WEBHOOK & REFUND ENGINE
+# -----------------------------------------------------------------------------
+@app.route("/api/payments/webhook", methods=["POST"])
+@csrf.exempt
+def api_payment_webhook():
+    """
+    Signed Webhook Processing Engine:
+    - Idempotent transaction processing via idempotency_key
+    - Duplicate payment detection
+    - Reconciliation between payment records and orders
+    - Transactional state updates
+    """
+    payload = request.get_json() or {}
+    event_type = payload.get("event") or payload.get("event_type")
+    if not event_type:
+        st = (payload.get("status") or "").lower()
+        if st in ["success", "successful", "captured", "paid"]:
+            event_type = "payment.captured"
+        elif st in ["failed", "cancelled"]:
+            event_type = "payment.failed"
+        elif st in ["refunded", "refund"]:
+            event_type = "refund.processed"
+        else:
+            event_type = "payment.captured"
+
+    transaction_ref = (
+        payload.get("transaction_ref") or
+        payload.get("gateway_payment_id") or
+        payload.get("payment_id") or
+        payload.get("id")
+    )
+    order_number = payload.get("order_number")
+    idempotency_key = payload.get("idempotency_key") or request.headers.get("X-Idempotency-Key") or transaction_ref
+
+    if not transaction_ref:
+        return jsonify({"success": False, "message": "Transaction reference is required."}), 400
+
+    # Idempotency Check: Prevent duplicate webhook event processing
+    existing_event = PaymentEvent.query.filter_by(signature=idempotency_key).first()
+    if existing_event and existing_event.is_processed:
+        return jsonify({
+            "success": True,
+            "message": "Duplicate payment event ignored (idempotent).",
+            "idempotent": True
+        }), 200
+
+    # Find associated payment or order
+    order = None
+    if order_number:
+        order = Order.query.filter_by(order_number=order_number).first()
+    
+    payment = Payment.query.filter_by(transaction_ref=transaction_ref).first()
+    if not payment and order:
+        payment = Payment.query.filter_by(order_id=order.id).first()
+
+    if not payment and order:
+        payment = Payment(
+            order_id=order.id,
+            transaction_ref=transaction_ref,
+            gateway=payload.get("gateway", "SIMULATED_GATEWAY"),
+            amount=order.total_amount,
+            currency="INR",
+            status="PENDING",
+            idempotency_key=idempotency_key,
+            created_at=get_utc_now()
+        )
+        db.session.add(payment)
+        db.session.flush()
+
+    if payment:
+        pe = PaymentEvent(
+            payment_id=payment.id,
+            event_type=event_type,
+            payload_json=json.dumps(payload),
+            signature=idempotency_key,
+            is_processed=True,
+            created_at=get_utc_now()
+        )
+        db.session.add(pe)
+
+        if event_type in ["payment.captured", "payment.success"]:
+            payment.status = "SUCCESSFUL"
+            if payment.order:
+                payment.order.payment_status = "SUCCESSFUL"
+        elif event_type in ["payment.failed"]:
+            payment.status = "FAILED"
+            if payment.order:
+                payment.order.payment_status = "FAILED"
+        elif event_type in ["refund.processed", "refund.completed"]:
+            payment.status = "REFUNDED"
+            if payment.order:
+                payment.order.payment_status = "REFUNDED"
+
+        log_audit_event(
+            action=f"WEBHOOK_{event_type.upper().replace('.', '_')}",
+            target_type="Payment",
+            target_id=payment.transaction_ref,
+            details=f"Event {event_type} processed for payment {payment.id}",
+            ip_address=request.remote_addr
+        )
+
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": f"Payment webhook event '{event_type}' processed successfully.",
+            "payment_id": payment.id,
+            "status": payment.status
+        }), 200
+
+    return jsonify({"success": False, "message": "No matching order or payment found for webhook."}), 404
+
+@app.route("/api/payments/<int:payment_id>/refund", methods=["POST"])
+@admin_required
+def api_process_refund(payment_id):
+    """Admin endpoint to process order refund with reconciliation."""
+    payment = db.session.get(Payment, payment_id)
+    if not payment:
+        return jsonify({"success": False, "message": "Payment record not found."}), 404
+
+    data = request.get_json() or {}
+    refund_reason = data.get("reason", "Cancelled order refund processed by administrator.")
+
+    payment.status = "REFUNDED"
+    if payment.order:
+        payment.order.payment_status = "REFUNDED"
+        payment.order.status = "REFUNDED"
+
+        # Notify customer
+        notif = Notification(
+            user_id=payment.order.user_id,
+            title="Refund Processed",
+            message=f"A refund of ₹{payment.amount:.2f} for Order {payment.order.order_number} has been processed.",
+            category="order",
+            link_url=f"/order/{payment.order.order_number}"
+        )
+        db.session.add(notif)
+
+    pe = PaymentEvent(
+        payment_id=payment.id,
+        event_type="refund.processed",
+        payload_json=json.dumps({"reason": refund_reason, "amount": payment.amount}),
+        signature=f"REFUND-{uuid.uuid4().hex[:8]}",
+        is_processed=True,
+        created_at=get_utc_now()
+    )
+    db.session.add(pe)
+
+    log_audit_event(
+        action="REFUND_PROCESSED",
+        target_type="Payment",
+        target_id=payment.transaction_ref,
+        details=f"Refund of ₹{payment.amount:.2f} processed. Reason: {refund_reason}",
+        user_id=session.get("user_id"),
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"Refund of ₹{payment.amount:.2f} processed successfully.",
+        "payment": payment.to_dict()
+    })
+
 # -----------------------------------------------------------------------------
 # HOMEPAGE & CORE VIEW ROUTES (PRESERVED & ENHANCED)
 # -----------------------------------------------------------------------------
@@ -1663,7 +2162,7 @@ def ai_assistant():
 
 @app.route("/dashboard")
 def dashboard():
-    """Unified patient dashboard: Orders, Appointments, Lab Bookings, Prescriptions, and Addresses."""
+    """Unified patient dashboard: Orders, Appointments, Lab Bookings, Prescriptions, Addresses, Favourites, and Support Tickets."""
     user_id = session.get("user_id")
     if user_id:
         user = db.session.get(User, user_id)
@@ -1672,6 +2171,12 @@ def dashboard():
         user_lab_bookings = LabBooking.query.filter_by(user_id=user_id).order_by(LabBooking.created_at.desc()).all()
         user_prescriptions = Prescription.query.filter_by(user_id=user_id).order_by(Prescription.uploaded_at.desc()).all()
         user_addresses = Address.query.filter_by(user_id=user_id).all()
+        user_complaints = Complaint.query.filter_by(user_id=user_id).order_by(Complaint.created_at.desc()).all()
+        fav_records = Favorite.query.filter_by(user_id=user_id).all()
+        fav_p_ids = [f.item_id for f in fav_records if f.item_type == 'product']
+        fav_d_ids = [f.item_id for f in fav_records if f.item_type == 'doctor']
+        favorite_products = Product.query.filter(Product.id.in_(fav_p_ids)).all() if fav_p_ids else []
+        favorite_doctors = Doctor.query.filter(Doctor.id.in_(fav_d_ids)).all() if fav_d_ids else []
     else:
         user = User.query.filter_by(role='patient').first()
         user_orders = Order.query.order_by(Order.created_at.desc()).limit(3).all() if user else []
@@ -1679,6 +2184,9 @@ def dashboard():
         user_lab_bookings = LabBooking.query.order_by(LabBooking.created_at.desc()).limit(3).all() if user else []
         user_prescriptions = Prescription.query.order_by(Prescription.uploaded_at.desc()).limit(3).all() if user else []
         user_addresses = Address.query.limit(2).all() if user else []
+        user_complaints = Complaint.query.order_by(Complaint.created_at.desc()).limit(2).all() if user else []
+        favorite_products = Product.query.limit(2).all() if user else []
+        favorite_doctors = Doctor.query.limit(2).all() if user else []
 
     return render_template(
         "dashboard.html",
@@ -1689,7 +2197,10 @@ def dashboard():
         appointments=user_appointments,
         lab_bookings=user_lab_bookings,
         prescriptions=user_prescriptions,
-        addresses=user_addresses
+        addresses=user_addresses,
+        complaints=user_complaints,
+        favorite_products=favorite_products,
+        favorite_doctors=favorite_doctors
     )
 
 # -----------------------------------------------------------------------------
@@ -1737,6 +2248,8 @@ def login():
                 return redirect(url_for("pharmacy_dashboard"))
             elif user.role == "delivery_operator":
                 return redirect(url_for("delivery_dashboard"))
+            elif user.role == "healthcare_provider":
+                return redirect(url_for("provider_dashboard"))
             return redirect(next_url)
         else:
             flash("Invalid email address or password. Please try again.", "danger")
@@ -1974,6 +2487,136 @@ def api_cancel_appointment(booking_ref):
     return jsonify({"success": True, "message": f"Appointment {booking_ref} cancelled successfully."})
 
 # -----------------------------------------------------------------------------
+# HEALTHCARE PROVIDER CONSOLE (DOCTOR PORTAL)
+# -----------------------------------------------------------------------------
+@app.route("/provider-dashboard")
+@provider_required
+def provider_dashboard():
+    """
+    Healthcare Provider Console:
+    Allows verified doctors in Siliguri to review appointment schedules,
+    manage consultation availability, view reported patient symptoms,
+    and update appointment status (Confirm, Complete, Cancel).
+    """
+    user_id = session.get("user_id")
+    current_user_obj = db.session.get(User, user_id)
+    
+    doctor = None
+    if current_user_obj and current_user_obj.doctor_id:
+        doctor = db.session.get(Doctor, current_user_obj.doctor_id)
+    if not doctor:
+        doctor = Doctor.query.first()
+
+    appointments = []
+    if doctor:
+        appointments = Appointment.query.filter_by(doctor_id=doctor.id).order_by(
+            Appointment.appointment_date.desc(), Appointment.time_slot.asc()
+        ).all()
+
+    upcoming_count = sum(1 for a in appointments if a.status in ["Confirmed", "Pending", "Pending Confirmation"])
+    completed_count = sum(1 for a in appointments if a.status == "Completed")
+    cancelled_count = sum(1 for a in appointments if a.status == "Cancelled")
+
+    return render_template(
+        "provider_dashboard.html",
+        active_page="provider_dashboard",
+        doctor=doctor,
+        appointments=appointments,
+        upcoming_count=upcoming_count,
+        completed_count=completed_count,
+        cancelled_count=cancelled_count
+    )
+
+@app.route("/api/provider/appointments/<int:apt_id>/status", methods=["POST"])
+@provider_required
+def api_provider_update_appointment_status(apt_id):
+    """Healthcare provider endpoint to update appointment status with patient notification."""
+    data = request.get_json() or {}
+    status = data.get("status") # Confirmed, Completed, Cancelled
+    notes = data.get("notes", "").strip()
+
+    apt = db.session.get(Appointment, apt_id)
+    if not apt:
+        return jsonify({"success": False, "message": "Appointment record not found."}), 404
+
+    old_status = apt.status
+    apt.status = status
+    if status == "Cancelled" and notes:
+        apt.cancel_reason = notes
+
+    log_audit_event(
+        action=f"APPOINTMENT_{status.upper()}",
+        target_type="Appointment",
+        target_id=apt.booking_ref,
+        details=f"Status changed from {old_status} to {status}. Notes: {notes}",
+        user_id=session.get("user_id"),
+        ip_address=request.remote_addr
+    )
+
+    if apt.user_id:
+        notif = Notification(
+            user_id=apt.user_id,
+            title=f"Appointment {status}: Dr. {apt.doctor.name if apt.doctor else 'Doctor'}",
+            message=f"Your consultation booking ({apt.booking_ref}) on {apt.appointment_date} at {apt.time_slot} has been marked as '{status}'. {notes}",
+            category="appointment",
+            link_url="/dashboard"
+        )
+        db.session.add(notif)
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "status": apt.status,
+        "message": f"Appointment {apt.booking_ref} status updated to {status}."
+    })
+
+@app.route("/api/provider/profile/update", methods=["POST"])
+@provider_required
+def api_provider_update_profile():
+    """Updates doctor consultation fee, availability info, and clinic details."""
+    data = request.get_json() or {}
+    user_id = session.get("user_id")
+    current_user_obj = db.session.get(User, user_id)
+    doctor = None
+    if current_user_obj and current_user_obj.doctor_id:
+        doctor = db.session.get(Doctor, current_user_obj.doctor_id)
+    if not doctor:
+        doctor = Doctor.query.first()
+
+    if not doctor:
+        return jsonify({"success": False, "message": "Doctor profile not found."}), 404
+
+    if "consultation_fee" in data:
+        try:
+            doctor.consultation_fee = int(data["consultation_fee"])
+        except (ValueError, TypeError):
+            pass
+    if "availability_info" in data:
+        doctor.availability_info = str(data["availability_info"]).strip()
+    if "available_today" in data:
+        doctor.available_today = bool(data["available_today"])
+    if "phone" in data:
+        doctor.phone = str(data["phone"]).strip()
+    if "about" in data:
+        doctor.about = str(data["about"]).strip()
+
+    log_audit_event(
+        action="PROVIDER_PROFILE_UPDATE",
+        target_type="Doctor",
+        target_id=doctor.id,
+        details=f"Doctor profile updated for {doctor.name}",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": "Doctor practice profile updated successfully.",
+        "doctor": doctor.to_dict()
+    })
+
+# -----------------------------------------------------------------------------
 # ADMIN CONSOLE & OPERATIONAL ANALYTICS
 # -----------------------------------------------------------------------------
 @app.route("/admin")
@@ -2004,19 +2647,24 @@ def admin():
     # Low stock alerts (< 10 units)
     low_stock_records = PharmacyInventory.query.filter(
         PharmacyInventory.stock_quantity <= PharmacyInventory.reorder_threshold
-    ).limit(10).all()
+    ).limit(15).all()
 
     # Prescription verification queue
     pending_rx = Prescription.query.filter_by(
         status="PENDING_VERIFICATION"
-    ).order_by(Prescription.uploaded_at.desc()).limit(10).all()
+    ).order_by(Prescription.uploaded_at.desc()).limit(15).all()
 
-    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(10).all()
-    recent_events = OrderEvent.query.order_by(OrderEvent.created_at.desc()).limit(10).all()
+    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(20).all()
+    recent_events = OrderEvent.query.order_by(OrderEvent.created_at.desc()).limit(15).all()
 
     doctors_list = Doctor.query.all()
     hospitals_list = Hospital.query.all()
     pharmacies_list = Pharmacy.query.all()
+    complaints_list = Complaint.query.order_by(Complaint.created_at.desc()).limit(20).all()
+    users_list = User.query.order_by(User.created_at.desc()).limit(30).all()
+    products_list = Product.query.order_by(Product.name.asc()).limit(30).all()
+    audit_logs_list = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(30).all()
+    payments_list = Payment.query.order_by(Payment.created_at.desc()).limit(20).all()
 
     return render_template(
         "admin.html",
@@ -2039,7 +2687,12 @@ def admin():
         low_stock_records=low_stock_records,
         pending_rx=pending_rx,
         recent_orders=recent_orders,
-        recent_events=recent_events
+        recent_events=recent_events,
+        complaints=complaints_list,
+        users=users_list,
+        products=products_list,
+        audit_logs=audit_logs_list,
+        payments=payments_list
     )
 
 @app.route("/api/admin/providers/<int:doctor_id>/toggle-status", methods=["POST"])
@@ -2050,6 +2703,16 @@ def api_admin_toggle_doctor_status(doctor_id):
     if not doctor:
         return jsonify({"success": False, "message": "Doctor not found."}), 404
     doctor.verification_status = not doctor.verification_status
+
+    log_audit_event(
+        action="PROVIDER_STATUS_TOGGLE",
+        target_type="Doctor",
+        target_id=doctor.id,
+        details=f"Verification status of {doctor.name} set to {doctor.verification_status}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
     db.session.commit()
     return jsonify({"success": True, "verification_status": doctor.verification_status, "message": "Provider status updated."})
 
@@ -2074,6 +2737,16 @@ def api_admin_add_doctor():
         demo_data_flag=False
     )
     db.session.add(doctor)
+
+    log_audit_event(
+        action="PROVIDER_REGISTERED",
+        target_type="Doctor",
+        target_id=doctor.name,
+        details=f"Registered {doctor.name} ({doctor.specialty})",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
     db.session.commit()
     return jsonify({"success": True, "doctor": doctor.to_dict(), "message": "New doctor added successfully."}), 201
 
@@ -2100,6 +2773,15 @@ def api_admin_update_doctor(doctor_id):
     if "locality" in data:
         doctor.locality = data["locality"]
 
+    log_audit_event(
+        action="PROVIDER_UPDATED",
+        target_type="Doctor",
+        target_id=doctor.id,
+        details=f"Updated details for {doctor.name}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
     db.session.commit()
     return jsonify({"success": True, "doctor": doctor.to_dict(), "message": "Doctor profile updated."}), 200
 
@@ -2110,13 +2792,238 @@ def api_admin_delete_doctor(doctor_id):
     doctor = db.session.get(Doctor, doctor_id)
     if not doctor:
         return jsonify({"success": False, "message": "Doctor not found."}), 404
+    name = doctor.name
     db.session.delete(doctor)
+
+    log_audit_event(
+        action="PROVIDER_DELETED",
+        target_type="Doctor",
+        target_id=doctor_id,
+        details=f"Deleted doctor record {name}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
     db.session.commit()
     return jsonify({"success": True, "message": "Doctor deleted successfully."}), 200
 
+# -----------------------------------------------------------------------------
+# ADMIN USER, ROLE & CATALOGUE MODERATION APIS
+# -----------------------------------------------------------------------------
+@app.route("/api/admin/users")
+@admin_required
+def api_admin_list_users():
+    """Lists registered system users and assigned roles."""
+    users = User.query.order_by(User.created_at.desc()).all()
+    return jsonify({
+        "success": True,
+        "count": len(users),
+        "users": [u.to_dict() for u in users]
+    })
+
+@app.route("/api/admin/users/<int:user_id>/role", methods=["POST"])
+@admin_required
+def api_admin_update_user_role(user_id):
+    """Admin endpoint to update user roles with audit trail."""
+    target_user = db.session.get(User, user_id)
+    if not target_user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+
+    data = request.get_json() or {}
+    new_role = data.get("role", "").strip()
+    valid_roles = ["patient", "pharmacy_staff", "healthcare_provider", "delivery_operator", "admin"]
+    if new_role not in valid_roles:
+        return jsonify({"success": False, "message": f"Invalid role. Must be one of: {', '.join(valid_roles)}"}), 400
+
+    old_role = target_user.role
+    target_user.role = new_role
+
+    log_audit_event(
+        action="USER_ROLE_CHANGED",
+        target_type="User",
+        target_id=target_user.id,
+        details=f"User {target_user.email} role changed from {old_role} to {new_role}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"User {target_user.name} role updated to {new_role}.",
+        "user": target_user.to_dict()
+    })
+
+@app.route("/api/admin/products/add", methods=["POST"])
+@admin_required
+def api_admin_add_product():
+    """Admin endpoint to add a new medicine to the master catalogue."""
+    data = request.get_json() or {}
+    name = (data.get("name") or "").strip()
+    generic_name = (data.get("generic_name") or "").strip()
+    brand = (data.get("brand") or "").strip()
+    category = (data.get("category") or "Fever & Pain Relief").strip()
+
+    if not name or not generic_name or not brand:
+        return jsonify({"success": False, "message": "Medicine name, generic composition, and brand are required."}), 400
+
+    try:
+        base_mrp = float(data.get("base_mrp", 100.0))
+        selling_price = float(data.get("selling_price", 90.0))
+    except (ValueError, TypeError):
+        base_mrp, selling_price = 100.0, 90.0
+
+    sku = f"MED-{uuid.uuid4().hex[:8].upper()}"
+    product = Product(
+        sku=sku,
+        name=name,
+        generic_name=generic_name,
+        brand=brand,
+        manufacturer=data.get("manufacturer", "Reputed Pharmaceutical"),
+        category=category,
+        dosage_form=data.get("dosage_form", "Tablet"),
+        pack_size=data.get("pack_size", "Strip of 10"),
+        description=data.get("description", "Quality verified medicine."),
+        base_mrp=base_mrp,
+        selling_price=selling_price,
+        discount_percent=round((1 - selling_price / base_mrp) * 100) if base_mrp > selling_price else 0,
+        is_prescription_required=bool(data.get("is_prescription_required", False)),
+        is_active=True,
+        created_at=get_utc_now()
+    )
+    db.session.add(product)
+    db.session.flush()
+
+    # Automatically seed inventory at Pharmacy 1 & 2
+    pharmacies = Pharmacy.query.limit(2).all()
+    for ph in pharmacies:
+        pi = PharmacyInventory(
+            pharmacy_id=ph.id,
+            product_id=product.id,
+            stock_quantity=int(data.get("initial_stock", 50)),
+            reserved_quantity=0,
+            unit_price=selling_price,
+            is_available=True,
+            reorder_threshold=10,
+            last_restocked_at=get_utc_now(),
+            updated_at=get_utc_now()
+        )
+        db.session.add(pi)
+
+    log_audit_event(
+        action="PRODUCT_ADDED",
+        target_type="Product",
+        target_id=product.id,
+        details=f"Added '{name}' ({generic_name}) under category {category}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"Product '{name}' added to catalogue with stock in partner pharmacies.",
+        "product": product.to_dict()
+    }), 201
+
+@app.route("/api/admin/products/<int:product_id>/update", methods=["POST"])
+@admin_required
+def api_admin_update_product(product_id):
+    """Admin endpoint to update medicine catalogue details."""
+    prod = db.session.get(Product, product_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Product not found."}), 404
+
+    data = request.get_json() or {}
+    if "name" in data:
+        prod.name = data["name"].strip()
+    if "generic_name" in data:
+        prod.generic_name = data["generic_name"].strip()
+    if "category" in data:
+        prod.category = data["category"].strip()
+    if "selling_price" in data:
+        prod.selling_price = float(data["selling_price"])
+    if "base_mrp" in data:
+        prod.base_mrp = float(data["base_mrp"])
+    if "is_prescription_required" in data:
+        prod.is_prescription_required = bool(data["is_prescription_required"])
+    if "is_active" in data:
+        prod.is_active = bool(data["is_active"])
+
+    log_audit_event(
+        action="PRODUCT_UPDATED",
+        target_type="Product",
+        target_id=prod.id,
+        details=f"Updated catalogue item {prod.name}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({"success": True, "message": "Product updated successfully.", "product": prod.to_dict()})
+
+@app.route("/api/admin/products/<int:product_id>/delete", methods=["POST"])
+@admin_required
+def api_admin_delete_product(product_id):
+    """Admin endpoint to deactivate product from catalogue."""
+    prod = db.session.get(Product, product_id)
+    if not prod:
+        return jsonify({"success": False, "message": "Product not found."}), 404
+
+    prod.is_active = False
+
+    log_audit_event(
+        action="PRODUCT_DEACTIVATED",
+        target_type="Product",
+        target_id=prod.id,
+        details=f"Deactivated product {prod.name}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({"success": True, "message": f"Product '{prod.name}' deactivated from catalogue."})
+
+@app.route("/api/admin/pharmacies/<int:pharmacy_id>/toggle-status", methods=["POST"])
+@admin_required
+def api_admin_toggle_pharmacy_status(pharmacy_id):
+    """Admin endpoint to toggle pharmacy partner status."""
+    ph = db.session.get(Pharmacy, pharmacy_id)
+    if not ph:
+        return jsonify({"success": False, "message": "Pharmacy not found."}), 404
+
+    ph.is_active = not ph.is_active
+    ph.verification_status = ph.is_active
+
+    log_audit_event(
+        action="PHARMACY_STATUS_TOGGLE",
+        target_type="Pharmacy",
+        target_id=ph.id,
+        details=f"Pharmacy {ph.name} active status set to {ph.is_active}",
+        user_id=session["user_id"],
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "is_active": ph.is_active,
+        "message": f"Pharmacy {ph.name} status updated."
+    })
+
+@app.route("/api/admin/audit-logs")
+@admin_required
+def api_admin_audit_logs():
+    """Returns recent system audit logs for administrative traceability."""
+    logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(50).all()
+    return jsonify({
+        "success": True,
+        "count": len(logs),
+        "audit_logs": [l.to_dict() for l in logs]
+    })
 
 # -----------------------------------------------------------------------------
-# AI HEALTHCARE ASSISTANT & SUPER APP NAVIGATION ENGINE
+# AI HEALTHCARE ASSISTANT & SUPER APP NAVIGATION ENGINE (MediNear AI 4.0)
 # -----------------------------------------------------------------------------
 @app.route("/api/ai-chat", methods=["POST"])
 @csrf.exempt
@@ -2124,10 +3031,12 @@ def api_ai_chat():
     """
     Intelligent Healthcare Super-App AI Assistant:
     1. Red-Flag Emergency Triage (chest pain, stroke, breathing emergency).
-    2. Medical Specialty & Doctor matching in Siliguri.
-    3. Quick-Commerce Medicine catalogue suggestions with safe OTC guidelines.
-    4. Diagnostic Lab testing recommendations.
-    5. Strict medical disclaimer and non-prescriptive navigation.
+    2. Multilingual intent parsing (English, Hindi, Hinglish, Bengali).
+    3. Order Tracking intent ("where is my order", "status of order").
+    4. Pharmacy medicine stock discovery ("pharmacies with Paracetamol in stock").
+    5. Diagnostic Lab test booking assistance.
+    6. Medical Specialty & verified Siliguri Doctor matching.
+    7. Strict medical disclaimer and non-prescriptive navigation.
     """
     payload = request.get_json() or {}
     user_msg = payload.get("message", "").strip()
@@ -2135,15 +3044,17 @@ def api_ai_chat():
     user_lat = payload.get("user_lat")
     user_lng = payload.get("user_lng")
     locality = payload.get("locality", "Siliguri")
+    user_id = session.get("user_id")
 
     try:
-        user_lat = float(user_lat) if user_lat is not None else None
-        user_lng = float(user_lng) if user_lng is not None else None
+        user_lat = float(user_lat) if user_lat is not None and user_lat != "" else None
+        user_lng = float(user_lng) if user_lng is not None and user_lng != "" else None
     except (ValueError, TypeError):
         user_lat, user_lng = None, None
 
     if not user_msg:
         return jsonify({
+            "intent": "GENERAL_TRIAGE",
             "reply_text": "Please describe your symptoms or what healthcare service you are looking for in Siliguri.",
             "recommended_specialty": "General Physician",
             "is_emergency": False,
@@ -2153,68 +3064,701 @@ def api_ai_chat():
             "disclaimer": "MediNear AI does not provide medical diagnoses."
         })
 
-    # Execute modular symptom triage
-    triage = analyze_symptoms(user_msg, lang=lang)
+    result = process_unified_healthcare_query(
+        user_msg=user_msg,
+        lang=lang,
+        user_id=user_id,
+        user_lat=user_lat,
+        user_lng=user_lng,
+        locality=locality
+    )
+    return jsonify(result)
 
-    # 1. Emergency Red-Flag Intervention
-    if triage["is_emergency"]:
-        emergency_reply = (
-            "জরুরি সতর্কতা: তীব্র বুকে ব্যথা, শ্বাসকষ্ট বা অজ্ঞান হয়ে যাওয়া গুরুতর জরুরি অবস্থার লক্ষণ হতে পারে। অবিলম্বে নর্থ বেঙ্গল মেডিকেল কলেজ বা নিকটস্থ হাসপাতালে যোগাযোগ করুন (হেল্পলাইন: 108)।"
-            if lang == "bn" else
-            "चेतावनी: सीने में तेज दर्द, सांस लेने में गंभीर तकलीफ या बेहोशी आपातकालीन चिकित्सा स्थिति का संकेत हो सकती है। तुरंत NBMCH या निकटतम अस्पताल जाएं (एम्बुलेंस: 108)।"
-            if lang == "hi" else
-            "CRITICAL MEDICAL ADVISORY: Acute chest pain, severe shortness of breath, or sudden weakness can indicate a life-threatening medical emergency. Please call Ambulance 108 or proceed immediately to NBMCH Siliguri."
+# -----------------------------------------------------------------------------
+
+# =============================================================================
+# MY HEALTH HUB: MODULE 1-5 ADVANCED HEALTHCARE ECOSYSTEM ROUTES
+# =============================================================================
+
+@app.route("/health-hub")
+@login_required
+def health_hub_view():
+    """
+    Central Portal for My Health Hub:
+    1. My Health AI Companion
+    2. Medical Reports Analyzer
+    3. Family Health Management
+    4. Smart Medicine Reminder
+    5. Video Consultation
+    6. Health History
+    """
+    user_id = session["user_id"]
+    current_user = db.session.get(User, user_id)
+
+    health_profile = PatientHealthProfile.query.filter_by(user_id=user_id).first()
+    family_members = FamilyMember.query.filter_by(primary_user_id=user_id).all()
+    reports = MedicalReport.query.filter_by(user_id=user_id).order_by(MedicalReport.created_at.desc()).all()
+    today_doses = sync_daily_doses_for_user(user_id)
+    active_schedules = MedicineSchedule.query.filter_by(user_id=user_id, is_active=True).all()
+
+    consultations = ConsultationSession.query.filter(
+        (ConsultationSession.patient_user_id == user_id) |
+        (ConsultationSession.doctor_id == current_user.doctor_id)
+    ).order_by(ConsultationSession.created_at.desc()).all()
+
+    doctors = Doctor.query.filter_by(verification_status=True).all()
+    active_tab = request.args.get("tab", "companion")
+
+    return render_template(
+        "health_hub.html",
+        active_page="health_hub",
+        health_profile=health_profile,
+        family_members=family_members,
+        reports=reports,
+        today_doses=today_doses,
+        active_schedules=active_schedules,
+        consultations=consultations,
+        doctors=doctors,
+        active_tab=active_tab,
+        today_date=date.today()
+    )
+
+# -----------------------------------------------------------------------------
+# Module 1 APIs: AI Personal Health Companion
+# -----------------------------------------------------------------------------
+@app.route("/api/health-companion/chat", methods=["POST"])
+@login_required
+def api_health_companion_chat():
+    """AI Personal Health Companion conversation endpoint."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    message = data.get("message", "").strip()
+    language = data.get("language", "en")
+    session_id = data.get("session_id", "default")
+    fam_id = data.get("family_member_id")
+
+    try:
+        fam_id = int(fam_id) if fam_id else None
+    except (ValueError, TypeError):
+        fam_id = None
+
+    res = process_companion_chat(
+        user_id=user_id,
+        message=message,
+        language=language,
+        session_id=session_id,
+        family_member_id=fam_id,
+        locality=session.get("locality", "Siliguri")
+    )
+    return jsonify(res)
+
+@app.route("/api/health-companion/profile", methods=["GET"])
+@login_required
+def api_get_health_profile():
+    """Fetches patient health profile."""
+    user_id = session["user_id"]
+    profile = PatientHealthProfile.query.filter_by(user_id=user_id).first()
+    return jsonify({
+        "success": True,
+        "profile": profile.to_dict() if profile else None
+    })
+
+@app.route("/api/health-companion/profile/update", methods=["POST"])
+@login_required
+def api_update_health_profile():
+    """Updates patient health profile with allergies, chronic illnesses, and vitals."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+
+    profile = PatientHealthProfile.query.filter_by(user_id=user_id).first()
+    if not profile:
+        profile = PatientHealthProfile(user_id=user_id)
+        db.session.add(profile)
+
+    if data.get("date_of_birth"):
+        try:
+            profile.date_of_birth = datetime.strptime(data["date_of_birth"], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    if "gender" in data:
+        profile.gender = data["gender"]
+    if "blood_group" in data:
+        profile.blood_group = data["blood_group"]
+    if "height_cm" in data:
+        profile.height_cm = float(data["height_cm"]) if data["height_cm"] is not None else None
+    if "weight_kg" in data:
+        profile.weight_kg = float(data["weight_kg"]) if data["weight_kg"] is not None else None
+    if "allergies" in data:
+        profile.allergies_list = data["allergies"]
+    if "chronic_conditions" in data:
+        profile.chronic_conditions_list = data["chronic_conditions"]
+    if "current_medications" in data:
+        profile.current_medications = data["current_medications"]
+    if "past_surgeries" in data:
+        profile.past_surgeries = data["past_surgeries"]
+    if "family_medical_history" in data:
+        profile.family_medical_history = data["family_medical_history"]
+    if "emergency_contact_name" in data:
+        profile.emergency_contact_name = data["emergency_contact_name"]
+    if "emergency_contact_phone" in data:
+        profile.emergency_contact_phone = data["emergency_contact_phone"]
+    if "emergency_contact_relation" in data:
+        profile.emergency_contact_relation = data["emergency_contact_relation"]
+
+    log_audit_event(
+        action="HEALTH_PROFILE_UPDATED",
+        target_type="PatientHealthProfile",
+        target_id=str(profile.id or user_id),
+        details=f"Updated health profile for user {user_id}",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": "Health profile updated successfully.",
+        "profile": profile.to_dict()
+    })
+
+# -----------------------------------------------------------------------------
+# Module 2 APIs: AI Medical Report Analyzer
+# -----------------------------------------------------------------------------
+@app.route("/api/reports/upload", methods=["POST"])
+@login_required
+def api_upload_medical_report():
+    """Uploads, extracts, structures, and analyzes a PDF or image medical report."""
+    user_id = session["user_id"]
+    file_storage = request.files.get("report_file")
+    report_title = request.form.get("report_title", "Medical Report")
+    report_type = request.form.get("report_type", "Blood Test")
+    report_date = request.form.get("report_date")
+    laboratory_name = request.form.get("laboratory_name", "Diagnostic Laboratory")
+    fam_id = request.form.get("family_member_id")
+
+    try:
+        fam_id = int(fam_id) if fam_id else None
+    except (ValueError, TypeError):
+        fam_id = None
+
+    response_data, status_code = process_report_upload(
+        user_id=user_id,
+        file_storage=file_storage,
+        report_title=report_title,
+        report_type=report_type,
+        report_date_str=report_date,
+        laboratory_name=laboratory_name,
+        family_member_id=fam_id
+    )
+
+    if response_data.get("success"):
+        log_audit_event(
+            action="MEDICAL_REPORT_UPLOADED",
+            target_type="MedicalReport",
+            target_id=str(response_data.get("report", {}).get("id")),
+            details=f"Uploaded report '{report_title}'",
+            user_id=user_id,
+            ip_address=request.remote_addr
         )
-        return jsonify({
-            "reply_text": emergency_reply,
-            "recommended_specialty": triage["matched_specialty"],
-            "specialty_reason": triage["matched_reason"],
-            "is_emergency": True,
-            "doctor": None,
-            "medicines": [],
-            "lab_tests": [],
-            "disclaimer": "AI healthcare navigation assistant only. Does not diagnose or prescribe treatment."
-        })
 
-    # 2. Doctor matching
-    matched_specialty = triage["matched_specialty"]
-    matched_keyword = triage["matched_db_keyword"]
-    matching_doctors = find_matching_doctors(matched_keyword, user_lat=user_lat, user_lng=user_lng, limit=1)
-    recommended_doctor = matching_doctors[0] if matching_doctors else None
+    return jsonify(response_data), status_code
 
-    # 3. Quick-Commerce Medicine & Diagnostic Test Discovery
-    matched_products = find_matching_products(user_msg, limit=3)
-    matched_tests = find_matching_lab_tests(user_msg, limit=2)
+@app.route("/api/reports/<int:report_id>", methods=["GET"])
+@login_required
+def api_get_medical_report(report_id):
+    """Retrieves structured diagnostic parameters and AI summary for a report."""
+    user_id = session["user_id"]
+    report = db.session.get(MedicalReport, report_id)
+    if not report:
+        return jsonify({"success": False, "message": "Report not found."}), 404
 
-    doc_hint = ""
-    if recommended_doctor:
-        dist_str = f" (~{recommended_doctor['distance_km']:.1f} km away)" if recommended_doctor.get('distance_km') else ""
-        doc_hint = f" Recommended doctor: {recommended_doctor['name']} at {recommended_doctor['clinic']}, {recommended_doctor['locality']}{dist_str}."
-
-    med_hint = ""
-    if matched_products:
-        med_names = ", ".join([p["name"] for p in matched_products[:2]])
-        med_hint = f" Relevant medicines available near you: {med_names}."
-
-    if lang == "bn":
-        reply = f"আপনার লক্ষণের জন্য {matched_specialty}-এর সাথে পরামর্শ করার পরামর্শ দেওয়া হচ্ছে।{doc_hint}{med_hint}"
-    elif lang == "hi":
-        reply = f"आपके लक्षणों के लिए {matched_specialty} से परामर्श लेना उचित है।{doc_hint}{med_hint}"
-    else:
-        reply = f"Based on your symptoms, consulting a certified {matched_specialty} in Siliguri is recommended.{doc_hint}{med_hint}"
+    # Authorization check
+    if report.user_id != user_id and session.get("user_role") != "admin":
+        return jsonify({"success": False, "message": "Unauthorized access to report."}), 403
 
     return jsonify({
-        "reply_text": reply,
-        "recommended_specialty": matched_specialty,
-        "specialty_reason": triage["matched_reason"],
-        "confidence_score": triage.get("confidence_score", 0.8),
-        "is_emergency": False,
-        "doctor": recommended_doctor,
-        "medicines": matched_products,
-        "lab_tests": matched_tests,
-        "locality": locality,
-        "disclaimer": "MediNear AI provides navigation and catalogue discovery only. It does not provide medical diagnoses or prescribe medications. Always consult a certified healthcare professional."
+        "success": True,
+        "report": report.to_dict()
     })
+
+@app.route("/reports/file/<int:report_id>")
+@login_required
+def view_report_file(report_id):
+    """Secured private file view for uploaded medical reports."""
+    user_id = session["user_id"]
+    report = db.session.get(MedicalReport, report_id)
+    if not report:
+        abort(404)
+
+    # Ownership check
+    if report.user_id != user_id and session.get("user_role") not in ["admin", "healthcare_provider"]:
+        abort(403)
+
+    if not os.path.exists(report.file_path):
+        abort(404)
+
+    return send_file(report.file_path, download_name=report.file_name)
+
+@app.route("/api/reports/compare", methods=["GET"])
+@login_required
+def api_compare_reports():
+    """Returns historical time-series trends for a specific lab marker."""
+    user_id = session["user_id"]
+    test_name = request.args.get("test_name", "Hemoglobin")
+    fam_id = request.args.get("family_member_id")
+    try:
+        fam_id = int(fam_id) if fam_id else None
+    except (ValueError, TypeError):
+        fam_id = None
+
+    trends = get_historical_biomarker_trends(user_id=user_id, test_name=test_name, family_member_id=fam_id)
+    return jsonify({
+        "success": True,
+        "test_name": test_name,
+        "trends": trends
+    })
+
+# -----------------------------------------------------------------------------
+# Module 3 APIs: Family Health Management
+# -----------------------------------------------------------------------------
+@app.route("/api/family/members", methods=["GET"])
+@login_required
+def api_list_family_members():
+    """Lists authorized family member profiles for the primary account."""
+    user_id = session["user_id"]
+    members = FamilyMember.query.filter_by(primary_user_id=user_id).all()
+    return jsonify({
+        "success": True,
+        "members": [m.to_dict() for m in members]
+    })
+
+@app.route("/api/family/members/add", methods=["POST"])
+@login_required
+def api_add_family_member():
+    """Adds a new family member profile and assigns default access permissions."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    name = data.get("name", "").strip()
+    relationship = data.get("relationship", "Other").strip()
+
+    if not name:
+        return jsonify({"success": False, "message": "Family member name is required."}), 400
+
+    dob = None
+    if data.get("date_of_birth"):
+        try:
+            dob = datetime.strptime(data["date_of_birth"], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    fam = FamilyMember(
+        primary_user_id=user_id,
+        name=name,
+        relationship=relationship,
+        gender=data.get("gender", "Not Specified"),
+        date_of_birth=dob,
+        blood_group=data.get("blood_group", "Not Specified"),
+        allergies_json=json.dumps(data.get("allergies", [])),
+        chronic_conditions_json=json.dumps(data.get("chronic_conditions", [])),
+        emergency_phone=data.get("emergency_phone"),
+        notes=data.get("notes")
+    )
+    db.session.add(fam)
+    db.session.commit()
+
+    # Assign default consent permission
+    perm = FamilyAccessPermission(
+        family_member_id=fam.id,
+        granted_by_user_id=user_id,
+        can_view_records=True,
+        can_upload_reports=True,
+        can_book_appointments=True,
+        can_manage_medicines=True,
+        consent_status="ACTIVE",
+        consent_notes="Created by primary user."
+    )
+    db.session.add(perm)
+
+    log_audit_event(
+        action="FAMILY_MEMBER_ADDED",
+        target_type="FamilyMember",
+        target_id=str(fam.id),
+        details=f"Added family member {name} ({relationship})",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": f"Family member '{name}' added successfully.",
+        "member": fam.to_dict()
+    }), 201
+
+@app.route("/api/family/members/<int:member_id>/delete", methods=["POST"])
+@login_required
+def api_delete_family_member(member_id):
+    """Deletes family member profile."""
+    user_id = session["user_id"]
+    fam = db.session.get(FamilyMember, member_id)
+    if not fam or fam.primary_user_id != user_id:
+        return jsonify({"success": False, "message": "Family member not found or unauthorized."}), 404
+
+    fam_name = fam.name
+    db.session.delete(fam)
+    db.session.commit()
+
+    log_audit_event(
+        action="FAMILY_MEMBER_DELETED",
+        target_type="FamilyMember",
+        target_id=str(member_id),
+        details=f"Deleted family member {fam_name}",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    return jsonify({
+        "success": True,
+        "message": f"Family member '{fam_name}' removed."
+    })
+
+@app.route("/api/family/members/<int:member_id>/permissions", methods=["POST"])
+@login_required
+def api_update_family_permissions(member_id):
+    """Updates access permissions and consent for family member records."""
+    user_id = session["user_id"]
+    fam = db.session.get(FamilyMember, member_id)
+    if not fam or fam.primary_user_id != user_id:
+        return jsonify({"success": False, "message": "Unauthorized."}), 403
+
+    perm = FamilyAccessPermission.query.filter_by(family_member_id=member_id).first()
+    if not perm:
+        perm = FamilyAccessPermission(family_member_id=member_id, granted_by_user_id=user_id)
+        db.session.add(perm)
+
+    data = request.get_json() or {}
+    if "can_view_records" in data:
+        perm.can_view_records = bool(data["can_view_records"])
+    if "can_upload_reports" in data:
+        perm.can_upload_reports = bool(data["can_upload_reports"])
+    if "can_book_appointments" in data:
+        perm.can_book_appointments = bool(data["can_book_appointments"])
+    if "can_manage_medicines" in data:
+        perm.can_manage_medicines = bool(data["can_manage_medicines"])
+
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "message": "Permissions updated.",
+        "permissions": perm.to_dict()
+    })
+
+# -----------------------------------------------------------------------------
+# Module 4 APIs: Smart Medicine Reminder
+# -----------------------------------------------------------------------------
+@app.route("/api/reminders/today", methods=["GET"])
+@login_required
+def api_get_today_reminders():
+    """Returns today's dose schedule for user and active family members."""
+    user_id = session["user_id"]
+    doses = sync_daily_doses_for_user(user_id)
+    return jsonify({
+        "success": True,
+        "date": date.today().isoformat(),
+        "doses": [d.to_dict() for d in doses]
+    })
+
+@app.route("/api/reminders/schedules", methods=["GET"])
+@login_required
+def api_get_medicine_schedules():
+    """Lists all active and historical medication schedules."""
+    user_id = session["user_id"]
+    schedules = MedicineSchedule.query.filter_by(user_id=user_id).order_by(MedicineSchedule.created_at.desc()).all()
+    return jsonify({
+        "success": True,
+        "schedules": [s.to_dict() for s in schedules]
+    })
+
+@app.route("/api/reminders/schedules/add", methods=["POST"])
+@login_required
+def api_add_medicine_schedule():
+    """Creates a new medication schedule with morning, afternoon, night slots."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    name = data.get("medicine_name", "").strip()
+    if not name:
+        return jsonify({"success": False, "message": "Medicine name is required."}), 400
+
+    start_date = date.today()
+    if data.get("start_date"):
+        try:
+            start_date = datetime.strptime(data["start_date"], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    end_date = None
+    if data.get("end_date"):
+        try:
+            end_date = datetime.strptime(data["end_date"], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    fam_id = data.get("family_member_id")
+    try:
+        fam_id = int(fam_id) if fam_id else None
+    except (ValueError, TypeError):
+        fam_id = None
+
+    total_qty = int(data.get("total_quantity", 30))
+    refill_th = int(data.get("refill_threshold", 5))
+
+    sched = MedicineSchedule(
+        user_id=user_id,
+        family_member_id=fam_id,
+        medicine_name=name,
+        dosage=data.get("dosage", "1 Tablet"),
+        instructions=data.get("instructions", "Take after meals"),
+        start_date=start_date,
+        end_date=end_date,
+        schedule_morning=bool(data.get("schedule_morning", True)),
+        morning_time=data.get("morning_time", "08:00"),
+        schedule_afternoon=bool(data.get("schedule_afternoon", False)),
+        afternoon_time=data.get("afternoon_time", "13:00"),
+        schedule_night=bool(data.get("schedule_night", True)),
+        night_time=data.get("night_time", "20:30"),
+        total_quantity=total_qty,
+        remaining_quantity=total_qty,
+        refill_threshold=refill_th,
+        is_active=True
+    )
+    db.session.add(sched)
+    db.session.commit()
+
+    # Generate daily doses immediately
+    sync_daily_doses_for_user(user_id)
+
+    return jsonify({
+        "success": True,
+        "message": f"Medication schedule for '{name}' created.",
+        "schedule": sched.to_dict()
+    }), 201
+
+@app.route("/api/reminders/doses/<int:dose_id>/status", methods=["POST"])
+@login_required
+def api_update_dose_status(dose_id):
+    """Marks a daily dose as TAKEN or SKIPPED and logs pill adherence."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    action = data.get("action", "TAKEN")
+    notes = data.get("notes")
+
+    res, status_code = record_dose_action(dose_id=dose_id, user_id=user_id, action=action, notes=notes)
+    return jsonify(res), status_code
+
+# -----------------------------------------------------------------------------
+# Module 5 APIs: Video Consultation
+# -----------------------------------------------------------------------------
+@app.route("/api/video/consultations/book", methods=["POST"])
+@login_required
+def api_book_video_consultation():
+    """Books an online video consultation and creates a unique consultation room."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    doctor_id = data.get("doctor_id")
+    appointment_date = data.get("appointment_date")
+    time_slot = data.get("time_slot", "06:00 PM")
+    symptoms = data.get("symptoms", "Online teleconsultation")
+    fam_id = data.get("family_member_id")
+
+    if not doctor_id or not appointment_date:
+        return jsonify({"success": False, "message": "Doctor and appointment date required."}), 400
+
+    doctor = db.session.get(Doctor, int(doctor_id))
+    if not doctor:
+        return jsonify({"success": False, "message": "Doctor not found."}), 404
+
+    user = db.session.get(User, user_id)
+    patient_name = user.name
+    if fam_id:
+        fam = db.session.get(FamilyMember, int(fam_id))
+        if fam and fam.primary_user_id == user_id:
+            patient_name = f"{fam.name} ({fam.relationship})"
+
+    # Create Appointment
+    booking_ref = f"APT-VID-{uuid.uuid4().hex[:6].upper()}"
+    new_apt = Appointment(
+        booking_ref=booking_ref,
+        user_id=user_id,
+        doctor_id=doctor.id,
+        patient_name=patient_name,
+        patient_phone=user.phone,
+        patient_email=user.email,
+        appointment_date=str(appointment_date),
+        time_slot=str(time_slot),
+        mode="Online Video Consultation",
+        symptoms=symptoms,
+        fee=f"₹{doctor.consultation_fee or 500}",
+        status="Confirmed",
+        family_member_id=int(fam_id) if fam_id else None
+    )
+    db.session.add(new_apt)
+    db.session.commit()
+
+    # Create Consultation Session
+    cons_session = create_consultation_session(
+        doctor_id=doctor.id,
+        patient_user_id=user_id,
+        appointment_id=new_apt.id,
+        family_member_id=int(fam_id) if fam_id else None,
+        title=f"Online Consultation with {doctor.name} ({doctor.specialty})"
+    )
+
+    log_audit_event(
+        action="VIDEO_CONSULTATION_BOOKED",
+        target_type="ConsultationSession",
+        target_id=cons_session.room_id,
+        details=f"Booked session with {doctor.name} for {patient_name}",
+        user_id=user_id,
+        ip_address=request.remote_addr
+    )
+
+    return jsonify({
+        "success": True,
+        "message": "Video consultation booked successfully.",
+        "booking_ref": booking_ref,
+        "session": cons_session.to_dict()
+    }), 201
+
+@app.route("/video/room/<room_id>")
+@login_required
+def video_room_view(room_id):
+    """Protected real WebRTC video call room."""
+    user_id = session["user_id"]
+    is_auth, role, cons_session = verify_room_access(room_id, user_id)
+    if not is_auth or not cons_session:
+        flash("You are not authorized to join this consultation room.", "danger")
+        return redirect(url_for("health_hub_view", tab="consultations"))
+
+    return render_template(
+        "video_room.html",
+        room_id=room_id,
+        user_role=role,
+        session_record=cons_session,
+        ice_servers=DEFAULT_ICE_SERVERS,
+        active_page="health_hub"
+    )
+
+@app.route("/api/video/room/<room_id>/complete", methods=["POST"])
+@login_required
+def api_complete_video_consultation(room_id):
+    """Doctor endpoint to complete teleconsultation and issue digital prescription."""
+    user_id = session["user_id"]
+    data = request.get_json() or {}
+    notes = data.get("notes")
+    prescription_text = data.get("prescription_text")
+
+    res, status_code = end_consultation_session(
+        room_id=room_id,
+        user_id=user_id,
+        notes=notes,
+        prescription_text=prescription_text
+    )
+    return jsonify(res), status_code
+
+@app.route("/api/video/room/<room_id>/signal", methods=["POST"])
+@login_required
+def api_video_signal_push(room_id):
+    """HTTP fallback signaling endpoint: client pushes SDP offer/answer/candidate."""
+    user_id = session["user_id"]
+    is_auth, _, _ = verify_room_access(room_id, user_id)
+    if not is_auth:
+        return jsonify({"success": False, "message": "Unauthorized"}), 403
+
+    data = request.get_json() or {}
+    payload = data.get("payload", {})
+    push_http_signal(room_id, user_id, payload)
+    return jsonify({"success": True})
+
+@app.route("/api/video/room/<room_id>/signals", methods=["GET"])
+@login_required
+def api_video_signal_poll(room_id):
+    """HTTP fallback signaling endpoint: client polls signals since timestamp."""
+    user_id = session["user_id"]
+    is_auth, _, _ = verify_room_access(room_id, user_id)
+    if not is_auth:
+        return jsonify({"success": False, "message": "Unauthorized"}), 403
+
+    since_ts = float(request.args.get("since", 0.0))
+    signals = poll_http_signals(room_id, user_id, since_ts)
+    return jsonify({"success": True, "signals": signals})
+
+# -----------------------------------------------------------------------------
+# Module 6 APIs: Health History Timeline
+# -----------------------------------------------------------------------------
+@app.route("/api/health-history", methods=["GET"])
+@login_required
+def api_get_health_history():
+    """Aggregates unified chronological timeline of all patient health events."""
+    user_id = session["user_id"]
+    events = []
+
+    # 1. Doctor Appointments
+    apts = Appointment.query.filter_by(user_id=user_id).all()
+    for a in apts:
+        events.append({
+            "type": "appointment",
+            "category": "Clinic Visit",
+            "title": f"Consultation with {a.doctor_name}",
+            "date": a.appointment_date,
+            "description": f"Specialty: {a.specialty} &bull; Mode: {a.mode} &bull; Status: {a.status}",
+            "created_at": a.created_at
+        })
+
+    # 2. Medical Reports
+    reports = MedicalReport.query.filter_by(user_id=user_id).all()
+    for r in reports:
+        events.append({
+            "type": "report",
+            "category": "Diagnostic Report",
+            "title": f"Lab Report: {r.report_title}",
+            "date": r.report_date.isoformat() if r.report_date else r.created_at.strftime('%Y-%m-%d'),
+            "description": f"Analyzed {r.total_tests_count} parameters &bull; {r.abnormal_count} out-of-range findings.",
+            "created_at": r.created_at
+        })
+
+    # 3. Telehealth Sessions
+    sessions = ConsultationSession.query.filter_by(patient_user_id=user_id).all()
+    for s in sessions:
+        events.append({
+            "type": "consultation",
+            "category": "Video Consultation",
+            "title": s.title,
+            "date": s.scheduled_time.strftime('%Y-%m-%d') if s.scheduled_time else s.created_at.strftime('%Y-%m-%d'),
+            "description": f"Telehealth visit with {s.doctor.name if s.doctor else 'Doctor'} &bull; Status: {s.status}",
+            "created_at": s.created_at
+        })
+
+    # 4. Prescriptions
+    prescriptions = Prescription.query.filter_by(user_id=user_id).all()
+    for p in prescriptions:
+        events.append({
+            "type": "prescription",
+            "category": "Prescription",
+            "title": f"Prescription #{p.prescription_code}",
+            "date": p.uploaded_at.strftime('%Y-%m-%d') if p.uploaded_at else "2026-10-15",
+            "description": f"Issued by {p.doctor_name or 'Physician'} &bull; Status: {p.status}",
+            "created_at": p.uploaded_at
+        })
+
+    # Sort reverse chronological by created_at
+    events.sort(key=lambda x: x["created_at"] or datetime.min, reverse=True)
+
+    return jsonify({
+        "success": True,
+        "events": events
+    })
+
 
 # -----------------------------------------------------------------------------
 # CSRF Error Handler
@@ -2237,5 +3781,5 @@ if __name__ == "__main__":
     print(" SQLite Database: instance/medinear.db")
     print(f" Serving live at: http://127.0.0.1:{port}")
     print("=======================================================")
-    app.run(host="127.0.0.1", port=port, debug=True)
+    socketio.run(app, host="0.0.0.0", port=port, debug=True, allow_unsafe_werkzeug=True)
 

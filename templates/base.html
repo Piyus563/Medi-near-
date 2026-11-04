@@ -37,85 +37,136 @@
 </head>
 <body>
 
-  <!-- Top Emergency Alert Notification Strip -->
-  <div class="bg-dark text-white py-1 px-3" style="font-size: 0.8rem; background-color: #0b1a28 !important;">
+  <!-- Top Emergency Alert & Location Utility Strip -->
+  <div class="top-utility-bar text-white py-1 px-3">
     <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2">
       <div class="d-flex align-items-center gap-2">
-        <span class="badge bg-danger text-uppercase px-2 py-1">Emergency Help</span>
-        <span>Medical emergency? Call Ambulance: <strong class="text-warning">108</strong> / National Helpline: <strong class="text-warning">112</strong></span>
+        <span class="badge bg-danger text-uppercase px-2 py-1 emergency-pulse-badge">
+          <i class="bi bi-telephone-plus-fill me-1"></i> 24x7 Emergency
+        </span>
+        <span class="emergency-text small">
+          Ambulance: <a href="tel:108" class="text-warning fw-bold text-decoration-none">108</a>
+          <span class="mx-1 text-white-50">&bull;</span>
+          Helpline: <a href="tel:112" class="text-warning fw-bold text-decoration-none">112</a>
+        </span>
       </div>
-      <div class="d-none d-md-flex align-items-center gap-3 text-white-50">
-        <span><i class="bi bi-shield-check text-success"></i> 100% Verified Providers</span>
-        <span><i class="bi bi-geo-alt text-info"></i> Geolocation Enabled</span>
+      <div class="d-flex align-items-center gap-3 text-white-50 small">
+        <div class="top-location-btn d-flex align-items-center gap-1 text-white" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#changeLocationModal" title="Change Location in Siliguri">
+          <i class="bi bi-geo-alt-fill text-danger"></i>
+          <span class="current-location-text fw-medium" style="font-size: 0.8rem;">Sevoke Road, Siliguri</span>
+          <span class="badge bg-white text-dark bg-opacity-25 ms-1" style="font-size: 0.65rem;">Change</span>
+        </div>
+        <span class="d-none d-lg-inline text-white-50"><i class="bi bi-shield-check text-success me-1"></i> 100% Verified Providers</span>
       </div>
     </div>
   </div>
 
   <!-- Main Navigation Bar -->
-  <nav class="navbar navbar-expand-lg medinear-navbar" id="mainNavbar">
+  <nav class="navbar navbar-expand-xl medinear-navbar" id="mainNavbar">
     <div class="container">
-      <a class="navbar-brand" href="{{ url_for('index') }}" title="MediNear AI Home">
-        <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="MediNear AI Logo">
+      <!-- Brand Logo -->
+      <a class="navbar-brand me-3" href="{{ url_for('index') }}" title="MediNear AI Home">
+        <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="MediNear AI Logo" height="38">
       </a>
 
-      <!-- Emergency Hotline Quick Badge (Visible on Tablet/Desktop) -->
-      <a href="tel:108" class="emergency-hotline-pill ms-2 d-none d-sm-inline-flex" title="Emergency Ambulance Call 108">
-        <i class="bi bi-telephone-plus-fill"></i> Ambulance: 108
-      </a>
-
-      <!-- Siliguri Location Selector Pill -->
-      <div class="location-nav-pill ms-2 d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill bg-light border" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#changeLocationModal" title="Change Location in Siliguri">
-        <i class="bi bi-geo-alt-fill text-danger"></i>
-        <span class="current-location-text fw-semibold text-dark" style="font-size: 0.82rem;">Sevoke Road, Siliguri</span>
-        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">Change</span>
+      <!-- Universal Quick Search Bar (Desktop / Tablet) -->
+      <div class="universal-search-wrapper position-relative me-3 d-none d-md-block" style="min-width: 220px; max-width: 280px; flex-grow: 1;">
+        <div class="input-group input-group-sm search-pill-group">
+          <span class="input-group-text bg-transparent border-0 text-muted ps-3"><i class="bi bi-search"></i></span>
+          <input type="text" id="globalUniversalSearchInput" class="form-control border-0 ps-1 pe-3" placeholder="Search medicines, doctors, labs..." autocomplete="off">
+        </div>
+        <div id="universalSearchResultsDropdown" class="universal-search-dropdown shadow-lg rounded-3 bg-white border position-absolute w-100 mt-1 d-none" style="z-index: 1050; max-height: 400px; overflow-y: auto;"></div>
       </div>
 
-      <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent" aria-controls="navbarContent" aria-expanded="false" aria-label="Toggle navigation">
-        <i class="bi bi-list fs-2 text-dark"></i>
-      </button>
+      <!-- Mobile Right Controls (Cart, Bell, Hamburger Toggler) -->
+      <div class="d-flex align-items-center gap-2 d-xl-none ms-auto">
+        <a href="{{ url_for('cart_view') }}" class="btn btn-light btn-sm position-relative rounded-circle p-2 nav-icon-btn" title="Medicine Cart">
+          <i class="bi bi-cart3 fs-6 text-dark"></i>
+          {% if cart_count and cart_count > 0 %}
+            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="navCartBadgeMobile">
+              {{ cart_count }}
+            </span>
+          {% endif %}
+        </a>
+        <button class="navbar-toggler border-0 p-1 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent" aria-controls="navbarContent" aria-expanded="false" aria-label="Toggle navigation">
+          <i class="bi bi-list fs-2 text-dark"></i>
+        </button>
+      </div>
 
       <div class="collapse navbar-collapse" id="navbarContent">
-        <ul class="navbar-nav mx-auto mb-2 mb-lg-0 gap-1">
+        <!-- Mobile Search Row (< md screens) -->
+        <div class="d-md-none my-3 position-relative">
+          <div class="input-group input-group-sm search-pill-group">
+            <span class="input-group-text bg-transparent border-0 text-muted ps-3"><i class="bi bi-search"></i></span>
+            <input type="text" id="mobileGlobalSearchInput" class="form-control border-0 ps-1 pe-3" placeholder="Search medicines, doctors, labs..." autocomplete="off">
+          </div>
+          <div id="mobileSearchResultsDropdown" class="universal-search-dropdown shadow-lg rounded-3 bg-white border position-absolute w-100 mt-1 d-none" style="z-index: 1050; max-height: 350px; overflow-y: auto;"></div>
+        </div>
+
+        <!-- Center Nav Items -->
+        <ul class="navbar-nav mx-auto mb-2 mb-xl-0 align-items-xl-center gap-xl-1">
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'home' %}active{% endif %}" href="{{ url_for('index') }}">
-              <i class="bi bi-house-door"></i> Home
+              <i class="bi bi-house-door me-1"></i> Home
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'medicines' %}active{% endif %}" href="{{ url_for('medicines') }}">
-              <i class="bi bi-bag-plus-fill text-success"></i> Medicines
+              <i class="bi bi-capsule text-success me-1"></i> Medicines
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'doctors' %}active{% endif %}" href="{{ url_for('doctors') }}">
-              <i class="bi bi-person-badge"></i> Doctors
+              <i class="bi bi-person-badge text-primary me-1"></i> Doctors
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'lab_tests' %}active{% endif %}" href="{{ url_for('lab_tests') }}">
-              <i class="bi bi-clipboard2-pulse text-info"></i> Lab Tests
+              <i class="bi bi-clipboard2-pulse text-info me-1"></i> Lab Tests
             </a>
           </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'hospitals' %}active{% endif %}" href="{{ url_for('hospitals') }}">
-              <i class="bi bi-hospital"></i> Hospitals
+          <!-- Explore Dropdown (Hospitals, Pharmacies, AI Triage) -->
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle {% if active_page in ['hospitals', 'pharmacies', 'ai_assistant'] %}active{% endif %}" href="#" id="navExploreDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-grid text-secondary me-1"></i> Explore
             </a>
+            <ul class="dropdown-menu shadow-lg border-0 rounded-3 mt-1" aria-labelledby="navExploreDropdown">
+              <li><a class="dropdown-item py-2 fw-medium" href="{{ url_for('hospitals') }}"><i class="bi bi-hospital text-danger me-2"></i> Hospitals &amp; Clinics</a></li>
+              <li><a class="dropdown-item py-2 fw-medium" href="{{ url_for('pharmacies') }}"><i class="bi bi-shop text-success me-2"></i> Partner Pharmacies</a></li>
+              <li><hr class="dropdown-divider my-1"></li>
+              <li><a class="dropdown-item py-2 fw-medium" href="{{ url_for('ai_assistant') }}"><i class="bi bi-stars text-primary me-2"></i> AI Symptom Triage</a></li>
+            </ul>
           </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'pharmacies' %}active{% endif %}" href="{{ url_for('pharmacies') }}">
-              <i class="bi bi-capsule"></i> Pharmacies
+          <!-- MY HEALTH HUB (Highlighted AI Ecosystem Pill) -->
+          <li class="nav-item dropdown ms-xl-1">
+            <a class="nav-link dropdown-toggle health-hub-nav-pill {% if active_page == 'health_hub' %}active{% endif %}" href="{{ url_for('health_hub_view') }}" id="navHealthHubDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-heart-pulse-fill text-danger me-1"></i>
+              <span>My Health Hub</span>
+              <span class="badge bg-danger rounded-pill ms-1" style="font-size: 0.65rem;">AI 5.0</span>
             </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'ai_assistant' %}active{% endif %}" href="{{ url_for('ai_assistant') }}">
-              <i class="bi bi-stars text-primary"></i> AI Assistant
-            </a>
+            <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 mt-2 p-2 health-hub-dropdown-menu" aria-labelledby="navHealthHubDropdown">
+              <li class="px-3 py-2 border-bottom bg-light rounded-top-3 mb-1">
+                <div class="fw-bold text-dark d-flex align-items-center justify-content-between">
+                  <span>AI Healthcare Ecosystem</span>
+                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">6 Modules</span>
+                </div>
+                <small class="text-muted" style="font-size: 0.78rem;">Smart clinical companion &amp; telehealth</small>
+              </li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='companion') }}"><i class="bi bi-robot text-primary me-2"></i> 1. My Health AI Companion</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='reports') }}"><i class="bi bi-file-earmark-medical text-info me-2"></i> 2. Medical Report Analyzer</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='family') }}"><i class="bi bi-people text-success me-2"></i> 3. Family Health Management</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='reminders') }}"><i class="bi bi-alarm text-warning me-2"></i> 4. Smart Medicine Tracker</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='consultations') }}"><i class="bi bi-camera-video text-danger me-2"></i> 5. Video Consultation Room</a></li>
+              <li><hr class="dropdown-divider my-1"></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='history') }}"><i class="bi bi-clock-history text-secondary me-2"></i> 6. Longitudinal Health History</a></li>
+            </ul>
           </li>
         </ul>
 
-        <div class="d-flex align-items-center gap-2 mt-2 mt-lg-0">
-          <!-- Cart Quick-Access Button with Live Badge -->
-          <a href="{{ url_for('cart_view') }}" class="btn btn-light btn-sm position-relative border" id="navCartBtn" title="Medicine Cart">
+        <!-- Right Controls (Desktop Cart, Bell, User Profile Dropdown Pill) -->
+        <div class="d-flex align-items-center gap-2 mt-3 mt-xl-0 ms-xl-auto">
+          <!-- Cart Quick-Access Button with Live Badge (Desktop) -->
+          <a href="{{ url_for('cart_view') }}" class="btn btn-light btn-sm position-relative rounded-circle p-2 nav-icon-btn d-none d-xl-inline-flex" id="navCartBtn" title="Medicine Cart">
             <i class="bi bi-cart3 fs-6 text-dark"></i>
             {% if cart_count and cart_count > 0 %}
               <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="navCartBadge">
@@ -124,12 +175,12 @@
             {% endif %}
           </a>
 
-          <!-- In-App Notifications -->
+          <!-- In-App Notifications (Desktop) -->
           {% if current_user %}
-            <a href="{{ url_for('notifications_view') }}" class="btn btn-light btn-sm position-relative border" title="Notifications">
+            <a href="{{ url_for('notifications_view') }}" class="btn btn-light btn-sm position-relative rounded-circle p-2 nav-icon-btn d-none d-xl-inline-flex" title="Notifications">
               <i class="bi bi-bell fs-6 text-dark"></i>
               {% if unread_notifications_count and unread_notifications_count > 0 %}
-                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" id="navNotifBadge">
                   {{ unread_notifications_count }}
                 </span>
               {% endif %}
@@ -137,28 +188,53 @@
           {% endif %}
 
           {% if current_user %}
-            {% if current_user.role == 'admin' %}
-              <a href="{{ url_for('admin') }}" class="btn btn-warning btn-sm text-dark fw-semibold" title="Administrator Console">
-                <i class="bi bi-shield-shaded"></i> Admin
-              </a>
-            {% elif current_user.role == 'pharmacy_staff' %}
-              <a href="{{ url_for('pharmacy_dashboard') }}" class="btn btn-primary-teal btn-sm" title="Pharmacy Partner Console">
-                <i class="bi bi-shop"></i> Pharmacy
-              </a>
-            {% elif current_user.role == 'delivery_operator' %}
-              <a href="{{ url_for('delivery_dashboard') }}" class="btn btn-info btn-sm text-white" title="Delivery Rider Console">
-                <i class="bi bi-bicycle"></i> Rider
-              </a>
-            {% endif %}
-            <a href="{{ url_for('dashboard') }}" class="btn btn-outline-teal btn-sm" title="Patient Dashboard">
-              <i class="bi bi-person-circle"></i> {{ current_user.name.split()[0] }}
-            </a>
-            <a href="{{ url_for('logout') }}" class="btn btn-light btn-sm text-danger border" title="Sign Out" aria-label="Sign Out">
-              <i class="bi bi-box-arrow-right"></i>
-            </a>
+            <!-- User Profile Dropdown Pill -->
+            <div class="dropdown">
+              <button class="btn btn-light btn-sm border rounded-pill px-2 py-1 d-flex align-items-center gap-2 user-nav-pill shadow-xs" type="button" id="userMenuDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                <div class="avatar-circle-sm bg-primary text-white fw-bold">
+                  {{ current_user.name[0].upper() }}
+                </div>
+                <span class="fw-semibold text-dark text-truncate d-none d-sm-inline" style="max-width: 105px; font-size: 0.85rem;">
+                  {{ current_user.name.split()[0] }}
+                </span>
+                <i class="bi bi-chevron-down text-muted" style="font-size: 0.72rem;"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 mt-2 p-2 user-dropdown-menu" aria-labelledby="userMenuDropdown" style="min-width: 240px;">
+                <li class="px-3 py-2 border-bottom bg-light rounded-top-3 mb-1">
+                  <div class="fw-bold text-dark text-truncate">{{ current_user.name }}</div>
+                  <div class="text-muted small text-truncate" style="font-size: 0.76rem;">{{ current_user.email }}</div>
+                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle mt-1 text-uppercase" style="font-size: 0.65rem;">
+                    {{ current_user.role.replace('_', ' ') }}
+                  </span>
+                </li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('health_hub_view') }}"><i class="bi bi-heart-pulse-fill text-danger me-2"></i> My Health Hub</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2 text-primary me-2"></i> Patient Dashboard</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('dashboard') }}#appointmentsList"><i class="bi bi-calendar2-check text-success me-2"></i> Appointments</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('prescriptions_view') }}"><i class="bi bi-file-earmark-medical text-info me-2"></i> My Prescriptions</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('orders_list') }}"><i class="bi bi-bag-check text-warning me-2"></i> Medicine Orders</a></li>
+                
+                {% if current_user.role == 'admin' %}
+                  <li><hr class="dropdown-divider my-1"></li>
+                  <li><a class="dropdown-item py-2 fw-semibold text-warning rounded-2" href="{{ url_for('admin') }}"><i class="bi bi-shield-shaded me-2"></i> Admin Console</a></li>
+                {% elif current_user.role == 'healthcare_provider' %}
+                  <li><hr class="dropdown-divider my-1"></li>
+                  <li><a class="dropdown-item py-2 fw-semibold text-success rounded-2" href="{{ url_for('provider_dashboard') }}"><i class="bi bi-hospital me-2"></i> Doctor Console</a></li>
+                {% elif current_user.role == 'pharmacy_staff' %}
+                  <li><hr class="dropdown-divider my-1"></li>
+                  <li><a class="dropdown-item py-2 fw-semibold text-info rounded-2" href="{{ url_for('pharmacy_dashboard') }}"><i class="bi bi-shop me-2"></i> Pharmacy Console</a></li>
+                {% elif current_user.role == 'delivery_operator' %}
+                  <li><hr class="dropdown-divider my-1"></li>
+                  <li><a class="dropdown-item py-2 fw-semibold text-info rounded-2" href="{{ url_for('delivery_dashboard') }}"><i class="bi bi-bicycle me-2"></i> Rider Console</a></li>
+                {% endif %}
+                
+                <li><hr class="dropdown-divider my-1"></li>
+                <li><a class="dropdown-item py-2 text-danger fw-medium rounded-2" href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right me-2"></i> Sign Out</a></li>
+              </ul>
+            </div>
           {% else %}
-            <a href="{{ url_for('login') }}" class="btn btn-primary-teal btn-sm" title="Sign In or Register">
-              <i class="bi bi-box-arrow-in-right"></i> Sign In
+            <!-- Sign In / Register Button -->
+            <a href="{{ url_for('login') }}" class="btn btn-primary-teal btn-sm rounded-pill px-3 py-1 fw-semibold" title="Sign In or Register">
+              <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
             </a>
           {% endif %}
         </div>
@@ -301,5 +377,124 @@
 
   <!-- Location Selection Modal (Shared) -->
   {% include 'components/location_modal.html' %}
+
+  <!-- Mobile Bottom Navigation Bar (Super App Convenience) -->
+  <nav class="mobile-bottom-nav d-lg-none" id="mobileBottomNav">
+    <a href="{{ url_for('index') }}" class="mobile-nav-item {% if active_page == 'home' %}active{% endif %}">
+      <i class="bi bi-house"></i>
+      <span>Home</span>
+    </a>
+    <a href="{{ url_for('medicines') }}" class="mobile-nav-item {% if active_page == 'medicines' %}active{% endif %}">
+      <i class="bi bi-capsule"></i>
+      <span>Medicines</span>
+    </a>
+    <a href="{{ url_for('doctors') }}" class="mobile-nav-item {% if active_page == 'doctors' %}active{% endif %}">
+      <i class="bi bi-heart-pulse"></i>
+      <span>Doctors</span>
+    </a>
+    <a href="{{ url_for('lab_tests') }}" class="mobile-nav-item {% if active_page == 'lab_tests' %}active{% endif %}">
+      <i class="bi bi-clipboard2-pulse"></i>
+      <span>Labs</span>
+    </a>
+    <a href="{{ url_for('dashboard') }}" class="mobile-nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+      <i class="bi bi-person"></i>
+      <span>Account</span>
+    </a>
+  </nav>
+
+  <script>
+  document.addEventListener('DOMContentLoaded', () => {
+    function setupSearch(searchInput, dropdown) {
+      if (!searchInput || !dropdown) return;
+
+    let debounceTimer = null;
+    searchInput.addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      clearTimeout(debounceTimer);
+      if (q.length < 2) {
+        dropdown.classList.add('d-none');
+        dropdown.innerHTML = '';
+        return;
+      }
+
+      debounceTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/search/universal?q=${encodeURIComponent(q)}`);
+          const data = await res.json();
+          if (!data.success) return;
+
+          let html = '';
+          if (data.medicines && data.medicines.length > 0) {
+            html += '<div class="search-section-header">Medicines &amp; Pharmacy</div>';
+            data.medicines.forEach(m => {
+              html += `<a href="/medicines/${m.id}" class="search-suggest-item">
+                <div>
+                  <strong>${m.name}</strong>
+                  <div style="font-size: 0.74rem; color: #64748B;">${m.generic_name || ''} &bull; ${m.category}</div>
+                </div>
+                <span class="search-suggest-badge text-success">₹${m.price}</span>
+              </a>`;
+            });
+          }
+          if (data.doctors && data.doctors.length > 0) {
+            html += '<div class="search-section-header">Doctors &amp; Specialists</div>';
+            data.doctors.forEach(d => {
+              html += `<a href="/doctors/${d.id}" class="search-suggest-item">
+                <div>
+                  <strong>${d.name}</strong>
+                  <div style="font-size: 0.74rem; color: #64748B;">${d.specialty} &bull; ${d.hospital || ''}</div>
+                </div>
+                <span class="search-suggest-badge">₹${d.fee} OPD</span>
+              </a>`;
+            });
+          }
+          if (data.lab_tests && data.lab_tests.length > 0) {
+            html += '<div class="search-section-header">Diagnostic Lab Tests</div>';
+            data.lab_tests.forEach(l => {
+              html += `<a href="/laboratories" class="search-suggest-item">
+                <div>
+                  <strong>${l.name}</strong>
+                  <div style="font-size: 0.74rem; color: #64748B;">${l.lab_name}</div>
+                </div>
+                <span class="search-suggest-badge text-primary">₹${l.price}</span>
+              </a>`;
+            });
+          }
+          if (data.hospitals && data.hospitals.length > 0) {
+            html += '<div class="search-section-header">Hospitals &amp; Facilities</div>';
+            data.hospitals.forEach(h => {
+              html += `<a href="/hospitals" class="search-suggest-item">
+                <div>
+                  <strong>${h.name}</strong>
+                  <div style="font-size: 0.74rem; color: #64748B;">${h.locality}, Siliguri</div>
+                </div>
+                <span class="search-suggest-badge">${h.type || 'Hospital'}</span>
+              </a>`;
+            });
+          }
+
+          if (html === '') {
+            html = '<div class="p-3 text-center text-muted" style="font-size: 0.82rem;">No matching medicines or specialists found.</div>';
+          }
+
+          dropdown.innerHTML = html;
+          dropdown.classList.remove('d-none');
+        } catch (err) {
+          console.error('Universal search error:', err);
+        }
+      }, 250);
+    });
+
+      document.addEventListener('click', (e) => {
+        if (!searchInput.contains(e.target) && !dropdown.contains(e.target)) {
+          dropdown.classList.add('d-none');
+        }
+      });
+    }
+
+    setupSearch(document.getElementById('globalUniversalSearchInput'), document.getElementById('universalSearchResultsDropdown'));
+    setupSearch(document.getElementById('mobileGlobalSearchInput'), document.getElementById('mobileSearchResultsDropdown'));
+  });
+  </script>
 </body>
 </html>

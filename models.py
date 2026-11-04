@@ -96,6 +96,13 @@ class User(db.Model):
     orders = db.relationship('Order', foreign_keys='Order.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
     lab_bookings = db.relationship('LabBooking', backref='user', lazy=True, cascade='all, delete-orphan')
     notifications = db.relationship('Notification', backref='user', lazy=True, cascade='all, delete-orphan')
+    favorites = db.relationship('Favorite', backref='user', lazy=True, cascade='all, delete-orphan')
+    health_profile = db.relationship('PatientHealthProfile', backref='user', uselist=False, cascade='all, delete-orphan')
+    family_members = db.relationship('FamilyMember', foreign_keys='FamilyMember.primary_user_id', backref='primary_user', lazy=True, cascade='all, delete-orphan')
+    medical_reports = db.relationship('MedicalReport', foreign_keys='MedicalReport.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    medicine_schedules = db.relationship('MedicineSchedule', foreign_keys='MedicineSchedule.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    consultations_as_patient = db.relationship('ConsultationSession', foreign_keys='ConsultationSession.patient_user_id', backref='patient_user', lazy=True)
+    health_chat_messages = db.relationship('HealthChatHistory', foreign_keys='HealthChatHistory.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
 
     @property
     def is_admin(self):
@@ -207,6 +214,7 @@ class Doctor(db.Model):
 
     # Relationships
     appointments = db.relationship('Appointment', backref='doctor', lazy=True, cascade='all, delete-orphan')
+    consultations = db.relationship('ConsultationSession', foreign_keys='ConsultationSession.doctor_id', backref='doctor', lazy=True)
 
     @hybrid_property
     def languages(self):
@@ -256,6 +264,9 @@ class Doctor(db.Model):
     def demo_data_flag(self, val):
         self.is_sample_data = bool(val)
 
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
 
     def to_dict(self, user_lat=None, user_lng=None):
         calc_dist = calculate_haversine_distance(user_lat, user_lng, self.latitude, self.longitude)
@@ -538,6 +549,23 @@ class Product(db.Model):
             "total_stock": self.total_stock_available
         }
 
+    def get_generic_alternatives(self, limit: int = 4):
+        """
+        Queries database for alternative medicines with identical or equivalent active salt / generic composition.
+        Generic alternatives must be suggestions for qualified pharmacist review, not automatic substitutions.
+        """
+        if not self.generic_name:
+            return []
+        primary_salt = self.generic_name.split()[0].strip() if self.generic_name else ""
+        if len(primary_salt) < 3:
+            return []
+        
+        return Product.query.filter(
+            Product.id != self.id,
+            Product.is_active == True,
+            (Product.generic_name.ilike(f"%{primary_salt}%") | Product.category.ilike(f"%{self.category}%"))
+        ).limit(limit).all()
+
 # -----------------------------------------------------------------------------
 # Dedicated Pharmacy Inventory Model (Multi-Pharmacy Stock & Price Association)
 # -----------------------------------------------------------------------------
@@ -676,6 +704,7 @@ class Prescription(db.Model):
     reviewer_notes = db.Column(db.Text, nullable=True)
     uploaded_at = db.Column(db.DateTime, default=get_utc_now)
     reviewed_at = db.Column(db.DateTime, nullable=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True)
 
     reviewer = db.relationship('User', foreign_keys=[reviewer_id])
 
@@ -695,6 +724,8 @@ class Prescription(db.Model):
             "id": self.id,
             "prescription_code": self.prescription_code,
             "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "family_member_name": self.family_member.name if self.family_member else None,
             "patient_name": self.patient_name,
             "doctor_name": self.doctor_name,
             "original_filename": self.original_filename,
@@ -702,9 +733,38 @@ class Prescription(db.Model):
             "file_size": self.file_size,
             "status": self.status,
             "badge_class": self.badge_class,
+            "family_member_id": self.family_member_id,
+            "family_member_name": self.family_member.name if self.family_member else None,
             "extracted_text": self.extracted_text,
             "reviewer_notes": self.reviewer_notes,
             "uploaded_at": self.uploaded_at.strftime("%b %d, %Y %I:%M %p") if self.uploaded_at else None,
+            "reviewed_at": self.reviewed_at.strftime("%b %d, %Y %I:%M %p") if self.reviewed_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Prescription Review Audit Model (Licensed Pharmacist Verification Trail)
+# -----------------------------------------------------------------------------
+class PrescriptionReview(db.Model):
+    __tablename__ = 'prescription_reviews'
+
+    id = db.Column(db.Integer, primary_key=True)
+    prescription_id = db.Column(db.Integer, db.ForeignKey('prescriptions.id'), nullable=False, index=True)
+    reviewer_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    action = db.Column(db.String(30), nullable=False) # APPROVED, REJECTED, INFO_REQUIRED
+    notes = db.Column(db.Text, nullable=True)
+    reviewed_at = db.Column(db.DateTime, default=get_utc_now)
+
+    prescription = db.relationship('Prescription', backref=db.backref('reviews', lazy=True, cascade='all, delete-orphan'))
+    reviewer = db.relationship('User', foreign_keys=[reviewer_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "prescription_id": self.prescription_id,
+            "reviewer_id": self.reviewer_id,
+            "reviewer_name": self.reviewer.name if self.reviewer else "Licensed Pharmacist",
+            "action": self.action,
+            "notes": self.notes,
             "reviewed_at": self.reviewed_at.strftime("%b %d, %Y %I:%M %p") if self.reviewed_at else None
         }
 
@@ -1133,7 +1193,10 @@ class Appointment(db.Model):
     fee = db.Column(db.String(20), default="₹500")
     status = db.Column(db.String(30), default="Confirmed")      # 'Confirmed', 'Pending', 'Completed', 'Cancelled'
     cancel_reason = db.Column(db.String(150), nullable=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    consultation_session = db.relationship('ConsultationSession', backref='appointment', uselist=False, lazy=True)
 
     # Unique constraint ensuring no double booking for the same doctor, date and slot
     __table_args__ = (
@@ -1249,11 +1312,714 @@ class AuditLog(db.Model):
     details_json = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
+    user = db.relationship('User', foreign_keys=[user_id])
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "user_name": self.user.name if self.user else "System/Guest",
+            "action": self.action,
+            "target_type": self.target_type,
+            "target_id": self.target_id,
+            "ip_address": self.ip_address,
+            "details_json": self.details_json,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None
+        }
+
+def log_audit_event(action: str, target_type: str, target_id=None, details=None, user_id: int = None, ip_address: str = None):
+    """Utility helper to consistently record security and administrative audit logs."""
+    try:
+        det = json.dumps(details) if isinstance(details, (dict, list)) else str(details or '')
+        entry = AuditLog(
+            user_id=user_id,
+            action=action,
+            target_type=target_type,
+            target_id=str(target_id) if target_id is not None else None,
+            ip_address=ip_address,
+            details_json=det,
+            created_at=get_utc_now()
+        )
+        db.session.add(entry)
+        db.session.commit()
+        return entry
+    except Exception:
+        db.session.rollback()
+        return None
+
+# -----------------------------------------------------------------------------
+# Customer Favorite Model (Persistent Saved Products & Healthcare Providers)
+# -----------------------------------------------------------------------------
+class Favorite(db.Model):
+    __tablename__ = 'favorites'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    item_type = db.Column(db.String(30), nullable=False) # 'product', 'doctor', 'lab_test'
+    item_id = db.Column(db.Integer, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'item_type', 'item_id', name='uq_user_fav_item'),
+    )
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "item_type": self.item_type,
+            "item_id": self.item_id,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None
+        }
+
+# -----------------------------------------------------------------------------
+# Customer Support & Complaints Model (Patient Grievance Redressal System)
+# -----------------------------------------------------------------------------
+class Complaint(db.Model):
+    __tablename__ = 'complaints'
+
+    id = db.Column(db.Integer, primary_key=True)
+    ticket_number = db.Column(db.String(40), unique=True, nullable=False, index=True) # MN-TKT-2026-XXXX
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    category = db.Column(db.String(50), nullable=False) # ORDER, PRESCRIPTION, APPOINTMENT, LAB_BOOKING, SERVICE, GENERAL
+    reference_id = db.Column(db.String(80), nullable=True) # Order Number, Booking Ref, etc.
+    subject = db.Column(db.String(180), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(30), default='OPEN', index=True) # OPEN, IN_INVESTIGATION, RESOLVED, CLOSED
+    admin_notes = db.Column(db.Text, nullable=True)
+    resolved_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now, index=True)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('complaints', lazy=True, cascade='all, delete-orphan'))
+    resolver = db.relationship('User', foreign_keys=[resolved_by_id])
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def badge_class(self):
+        s = (self.status or '').upper()
+        if s == 'RESOLVED':
+            return 'bg-success text-white'
+        elif s == 'IN_INVESTIGATION':
+            return 'bg-warning text-dark'
+        elif s == 'CLOSED':
+            return 'bg-secondary text-white'
+        return 'bg-danger text-white'
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "ticket_number": self.ticket_number,
+            "user_id": self.user_id,
+            "user_name": self.user.name if self.user else "Customer",
+            "category": self.category,
+            "reference_id": self.reference_id,
+            "subject": self.subject,
+            "description": self.description,
+            "status": self.status,
+            "badge_class": self.badge_class,
+            "admin_notes": self.admin_notes,
+            "resolved_at": self.resolved_at.strftime("%b %d, %Y %I:%M %p") if self.resolved_at else None,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None
+        }
+
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# MY HEALTH HUB: MODULE 1-5 ADVANCED HEALTHCARE ECOSYSTEM MODELS
+# -----------------------------------------------------------------------------
+class PatientHealthProfile(db.Model):
+    __tablename__ = 'patient_health_profiles'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False, index=True)
+    date_of_birth = db.Column(db.Date, nullable=True)
+    gender = db.Column(db.String(20), default='Not Specified')
+    blood_group = db.Column(db.String(15), default='Not Specified')
+    height_cm = db.Column(db.Float, nullable=True)
+    weight_kg = db.Column(db.Float, nullable=True)
+    allergies_json = db.Column(db.Text, default='[]')
+    chronic_conditions_json = db.Column(db.Text, default='[]')
+    past_surgeries = db.Column(db.Text, nullable=True)
+    family_medical_history = db.Column(db.Text, nullable=True)
+    current_medications = db.Column(db.Text, nullable=True)
+    emergency_contact_name = db.Column(db.String(120), nullable=True)
+    emergency_contact_phone = db.Column(db.String(30), nullable=True)
+    emergency_contact_relation = db.Column(db.String(50), nullable=True)
+    lifestyle_notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def allergies_list(self):
+        try:
+            return json.loads(self.allergies_json or '[]')
+        except Exception:
+            return [a.strip() for a in str(self.allergies_json or '').split(',') if a.strip()]
+
+    @allergies_list.setter
+    def allergies_list(self, val):
+        self.allergies_json = json.dumps(val if isinstance(val, (list, tuple)) else [val])
+
+    @property
+    def chronic_conditions_list(self):
+        try:
+            return json.loads(self.chronic_conditions_json or '[]')
+        except Exception:
+            return [c.strip() for c in str(self.chronic_conditions_json or '').split(',') if c.strip()]
+
+    @chronic_conditions_list.setter
+    def chronic_conditions_list(self, val):
+        self.chronic_conditions_json = json.dumps(val if isinstance(val, (list, tuple)) else [val])
+
+    @property
+    def bmi(self):
+        if self.height_cm and self.weight_kg and self.height_cm > 0:
+            h_m = self.height_cm / 100.0
+            return round(self.weight_kg / (h_m * h_m), 1)
+        return None
+
+    @property
+    def bmi_category(self):
+        bmi = self.bmi
+        if bmi is None:
+            return "N/A"
+        if bmi < 18.5:
+            return "Underweight"
+        elif bmi < 25.0:
+            return "Normal weight"
+        elif bmi < 30.0:
+            return "Overweight"
+        return "Obese"
+
+    @property
+    def age(self):
+        if self.date_of_birth:
+            today = datetime.now().date()
+            return today.year - self.date_of_birth.year - (
+                (today.month, today.day) < (self.date_of_birth.month, self.date_of_birth.day)
+            )
+        return None
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "date_of_birth": self.date_of_birth.isoformat() if self.date_of_birth else None,
+            "age": self.age,
+            "gender": self.gender,
+            "blood_group": self.blood_group,
+            "height_cm": self.height_cm,
+            "weight_kg": self.weight_kg,
+            "bmi": self.bmi,
+            "bmi_category": self.bmi_category,
+            "allergies": self.allergies_list,
+            "chronic_conditions": self.chronic_conditions_list,
+            "past_surgeries": self.past_surgeries,
+            "family_medical_history": self.family_medical_history,
+            "current_medications": self.current_medications,
+            "emergency_contact_name": self.emergency_contact_name,
+            "emergency_contact_phone": self.emergency_contact_phone,
+            "emergency_contact_relation": self.emergency_contact_relation,
+            "lifestyle_notes": self.lifestyle_notes,
+            "updated_at": self.updated_at.strftime("%b %d, %Y") if self.updated_at else None
+        }
+
+
+class FamilyMember(db.Model):
+    __tablename__ = 'family_members'
+
+    id = db.Column(db.Integer, primary_key=True)
+    primary_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    relationship = db.Column(db.String(50), nullable=False)
+    gender = db.Column(db.String(20), default='Not Specified')
+    date_of_birth = db.Column(db.Date, nullable=True)
+    blood_group = db.Column(db.String(15), default='Not Specified')
+    allergies_json = db.Column(db.Text, default='[]')
+    chronic_conditions_json = db.Column(db.Text, default='[]')
+    emergency_phone = db.Column(db.String(30), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    permissions = db.relationship('FamilyAccessPermission', backref='family_member', lazy=True, cascade='all, delete-orphan')
+    medical_reports = db.relationship('MedicalReport', backref='family_member', lazy=True)
+    medicine_schedules = db.relationship('MedicineSchedule', backref='family_member', lazy=True)
+    appointments = db.relationship('Appointment', backref=db.backref('family_member', lazy=True), lazy=True)
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def allergies_list(self):
+        try:
+            return json.loads(self.allergies_json or '[]')
+        except Exception:
+            return [a.strip() for a in str(self.allergies_json or '').split(',') if a.strip()]
+
+    @allergies_list.setter
+    def allergies_list(self, val):
+        self.allergies_json = json.dumps(val if isinstance(val, (list, tuple)) else [val])
+
+    @property
+    def chronic_conditions_list(self):
+        try:
+            return json.loads(self.chronic_conditions_json or '[]')
+        except Exception:
+            return [c.strip() for c in str(self.chronic_conditions_json or '').split(',') if c.strip()]
+
+    @chronic_conditions_list.setter
+    def chronic_conditions_list(self, val):
+        self.chronic_conditions_json = json.dumps(val if isinstance(val, (list, tuple)) else [val])
+
+    @property
+    def age(self):
+        if self.date_of_birth:
+            today = datetime.now().date()
+            return today.year - self.date_of_birth.year - (
+                (today.month, today.day) < (self.date_of_birth.month, self.date_of_birth.day)
+            )
+        return None
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "primary_user_id": self.primary_user_id,
+            "name": self.name,
+            "relationship": self.relationship,
+            "gender": self.gender,
+            "date_of_birth": self.date_of_birth.isoformat() if self.date_of_birth else None,
+            "age": self.age,
+            "blood_group": self.blood_group,
+            "allergies": self.allergies_list,
+            "chronic_conditions": self.chronic_conditions_list,
+            "emergency_phone": self.emergency_phone,
+            "notes": self.notes,
+            "reports_count": len(self.medical_reports) if self.medical_reports else 0,
+            "prescriptions_count": sum(1 for m in self.medicine_schedules if m.prescription_id) if self.medicine_schedules else 0,
+            "active_schedules_count": sum(1 for m in self.medicine_schedules if m.is_active) if self.medicine_schedules else 0,
+            "created_at": self.created_at.strftime("%b %d, %Y") if self.created_at else None
+        }
+
+
+class FamilyAccessPermission(db.Model):
+    __tablename__ = 'family_access_permissions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='CASCADE'), nullable=False, index=True)
+    granted_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    can_view_records = db.Column(db.Boolean, default=True)
+    can_upload_reports = db.Column(db.Boolean, default=True)
+    can_book_appointments = db.Column(db.Boolean, default=True)
+    can_manage_medicines = db.Column(db.Boolean, default=True)
+    consent_status = db.Column(db.String(30), default='ACTIVE')
+    consent_notes = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "family_member_id": self.family_member_id,
+            "granted_by_user_id": self.granted_by_user_id,
+            "can_view_records": self.can_view_records,
+            "can_upload_reports": self.can_upload_reports,
+            "can_book_appointments": self.can_book_appointments,
+            "can_manage_medicines": self.can_manage_medicines,
+            "consent_status": self.consent_status,
+            "consent_notes": self.consent_notes,
+            "updated_at": self.updated_at.strftime("%b %d, %Y") if self.updated_at else None
+        }
+
+
+class MedicalReport(db.Model):
+    __tablename__ = 'medical_reports'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    report_title = db.Column(db.String(200), nullable=False)
+    report_type = db.Column(db.String(80), default='Blood Test')
+    report_date = db.Column(db.Date, nullable=True)
+    laboratory_name = db.Column(db.String(150), default='Diagnostic Laboratory')
+    file_path = db.Column(db.String(300), nullable=False)
+    file_name = db.Column(db.String(200), nullable=False)
+    file_type = db.Column(db.String(20), nullable=False)
+    file_size_bytes = db.Column(db.Integer, default=0)
+    extracted_text = db.Column(db.Text, nullable=True)
+    ai_summary = db.Column(db.Text, nullable=True)
+    ai_interpretation = db.Column(db.Text, nullable=True)
+    abnormal_count = db.Column(db.Integer, default=0)
+    total_tests_count = db.Column(db.Integer, default=0)
+    ocr_engine_used = db.Column(db.String(50), default='PyMuPDF+Tesseract')
+    status = db.Column(db.String(30), default='PROCESSED', index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    results = db.relationship('MedicalReportResult', backref='report', lazy=True, cascade='all, delete-orphan', order_by='MedicalReportResult.id')
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def target_patient_name(self):
+        if self.family_member:
+            return f"{self.family_member.name} ({self.family_member.relationship})"
+        return self.user.name if self.user else "Patient"
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "patient_name": self.target_patient_name,
+            "report_title": self.report_title,
+            "report_type": self.report_type,
+            "report_date": self.report_date.isoformat() if self.report_date else None,
+            "laboratory_name": self.laboratory_name,
+            "file_name": self.file_name,
+            "file_type": self.file_type,
+            "file_size_kb": round(self.file_size_bytes / 1024.0, 1) if self.file_size_bytes else 0,
+            "ai_summary": self.ai_summary,
+            "ai_interpretation": self.ai_interpretation,
+            "abnormal_count": self.abnormal_count,
+            "total_tests_count": self.total_tests_count,
+            "status": self.status,
+            "ocr_engine": self.ocr_engine_used,
+            "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None,
+            "results": [r.to_dict() for r in self.results] if self.results else []
+        }
+
+
+class MedicalReportResult(db.Model):
+    __tablename__ = 'medical_report_results'
+
+    id = db.Column(db.Integer, primary_key=True)
+    report_id = db.Column(db.Integer, db.ForeignKey('medical_reports.id', ondelete='CASCADE'), nullable=False, index=True)
+    test_name = db.Column(db.String(150), nullable=False)
+    test_category = db.Column(db.String(80), default='General')
+    measured_value = db.Column(db.Float, nullable=True)
+    value_text = db.Column(db.String(80), nullable=False)
+    unit = db.Column(db.String(50), nullable=True)
+    reference_min = db.Column(db.Float, nullable=True)
+    reference_max = db.Column(db.Float, nullable=True)
+    reference_text = db.Column(db.String(100), nullable=True)
+    status = db.Column(db.String(30), default='NORMAL', index=True)
+    terminology_explanation = db.Column(db.Text, nullable=True)
+    clinical_note = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "report_id": self.report_id,
+            "test_name": self.test_name,
+            "test_category": self.test_category,
+            "measured_value": self.measured_value,
+            "value_text": self.value_text,
+            "unit": self.unit,
+            "reference_min": self.reference_min,
+            "reference_max": self.reference_max,
+            "reference_text": self.reference_text,
+            "status": self.status,
+            "terminology_explanation": self.terminology_explanation,
+            "clinical_note": self.clinical_note
+        }
+
+
+class MedicineSchedule(db.Model):
+    __tablename__ = 'medicine_schedules'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    prescription_id = db.Column(db.Integer, db.ForeignKey('prescriptions.id', ondelete='SET NULL'), nullable=True)
+    medicine_name = db.Column(db.String(150), nullable=False)
+    dosage = db.Column(db.String(100), default='1 Tablet')
+    instructions = db.Column(db.String(250), default='Take after meals')
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=True)
+    schedule_morning = db.Column(db.Boolean, default=True)
+    morning_time = db.Column(db.String(10), default='08:00')
+    schedule_afternoon = db.Column(db.Boolean, default=False)
+    afternoon_time = db.Column(db.String(10), default='13:00')
+    schedule_night = db.Column(db.Boolean, default=True)
+    night_time = db.Column(db.String(10), default='20:30')
+    total_quantity = db.Column(db.Integer, default=30)
+    remaining_quantity = db.Column(db.Integer, default=30)
+    refill_threshold = db.Column(db.Integer, default=5)
+    refill_reminder_sent = db.Column(db.Boolean, default=False)
+    is_active = db.Column(db.Boolean, default=True, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    dose_logs = db.relationship('MedicineDoseLog', backref='schedule', lazy=True, cascade='all, delete-orphan', order_by='MedicineDoseLog.dose_date.desc(), MedicineDoseLog.id.desc()')
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def daily_frequency(self):
+        count = 0
+        if self.schedule_morning:
+            count += 1
+        if self.schedule_afternoon:
+            count += 1
+        if self.schedule_night:
+            count += 1
+        return count
+
+    @property
+    def target_patient_name(self):
+        if self.family_member:
+            return f"{self.family_member.name} ({self.family_member.relationship})"
+        return self.user.name if self.user else "Patient"
+
+    @property
+    def is_refill_needed(self):
+        return (self.remaining_quantity or 0) <= (self.refill_threshold or 5)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "patient_name": self.target_patient_name,
+            "prescription_id": self.prescription_id,
+            "medicine_name": self.medicine_name,
+            "dosage": self.dosage,
+            "instructions": self.instructions,
+            "start_date": self.start_date.isoformat() if self.start_date else None,
+            "end_date": self.end_date.isoformat() if self.end_date else None,
+            "schedule_morning": self.schedule_morning,
+            "morning_time": self.morning_time,
+            "schedule_afternoon": self.schedule_afternoon,
+            "afternoon_time": self.afternoon_time,
+            "schedule_night": self.schedule_night,
+            "night_time": self.night_time,
+            "daily_frequency": self.daily_frequency,
+            "total_quantity": self.total_quantity,
+            "remaining_quantity": self.remaining_quantity,
+            "refill_threshold": self.refill_threshold,
+            "is_refill_needed": self.is_refill_needed,
+            "is_active": self.is_active,
+            "created_at": self.created_at.strftime("%b %d, %Y") if self.created_at else None
+        }
+
+
+class MedicineDoseLog(db.Model):
+    __tablename__ = 'medicine_dose_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    schedule_id = db.Column(db.Integer, db.ForeignKey('medicine_schedules.id', ondelete='CASCADE'), nullable=False, index=True)
+    dose_date = db.Column(db.Date, nullable=False, index=True)
+    time_of_day = db.Column(db.String(20), nullable=False)
+    scheduled_time = db.Column(db.String(10), nullable=False)
+    status = db.Column(db.String(20), default='PENDING', index=True)
+    taken_at = db.Column(db.DateTime, nullable=True)
+    notes = db.Column(db.String(250), nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    __table_args__ = (
+        db.UniqueConstraint('schedule_id', 'dose_date', 'time_of_day', name='uq_sched_date_slot'),
+    )
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "schedule_id": self.schedule_id,
+            "medicine_name": self.schedule.medicine_name if self.schedule else None,
+            "dosage": self.schedule.dosage if self.schedule else None,
+            "dose_date": self.dose_date.isoformat() if self.dose_date else None,
+            "time_of_day": self.time_of_day,
+            "scheduled_time": self.scheduled_time,
+            "status": self.status,
+            "taken_at": self.taken_at.strftime("%I:%M %p") if self.taken_at else None,
+            "notes": self.notes
+        }
+
+
+class ConsultationSession(db.Model):
+    __tablename__ = 'consultation_sessions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    room_id = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    appointment_id = db.Column(db.Integer, db.ForeignKey('appointments.id', ondelete='SET NULL'), nullable=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey('doctors.id'), nullable=False, index=True)
+    patient_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True)
+    title = db.Column(db.String(200), default='Online Medical Video Consultation')
+    scheduled_time = db.Column(db.DateTime, nullable=True)
+    status = db.Column(db.String(30), default='SCHEDULED', index=True)
+    started_at = db.Column(db.DateTime, nullable=True)
+    ended_at = db.Column(db.DateTime, nullable=True)
+    consultation_notes = db.Column(db.Text, nullable=True)
+    digital_prescription_text = db.Column(db.Text, nullable=True)
+    digital_prescription_file = db.Column(db.String(250), nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    family_member = db.relationship('FamilyMember', foreign_keys=[family_member_id], lazy=True)
+    participants = db.relationship('ConsultationParticipant', backref='session', lazy=True, cascade='all, delete-orphan')
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def duration_minutes(self):
+        if self.started_at and self.ended_at:
+            delta = self.ended_at - self.started_at
+            return max(1, int(delta.total_seconds() / 60))
+        return None
+
+    @property
+    def patient_display_name(self):
+        if self.family_member_id and self.family_member:
+            return f"{self.family_member.name} ({self.family_member.relationship})"
+        return self.patient_user.name if self.patient_user else "Patient"
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "room_id": self.room_id,
+            "appointment_id": self.appointment_id,
+            "doctor_id": self.doctor_id,
+            "doctor_name": self.doctor.name if self.doctor else "Doctor",
+            "doctor_specialty": self.doctor.specialty if self.doctor else "General",
+            "doctor_avatar": self.doctor.avatar if self.doctor else "/static/images/doctor-placeholder.svg",
+            "patient_user_id": self.patient_user_id,
+            "patient_name": self.patient_display_name,
+            "family_member_id": self.family_member_id,
+            "title": self.title,
+            "scheduled_time": self.scheduled_time.strftime("%b %d, %Y %I:%M %p") if self.scheduled_time else None,
+            "status": self.status,
+            "started_at": self.started_at.strftime("%I:%M %p") if self.started_at else None,
+            "ended_at": self.ended_at.strftime("%I:%M %p") if self.ended_at else None,
+            "duration_minutes": self.duration_minutes,
+            "consultation_notes": self.consultation_notes,
+            "has_prescription": bool(self.digital_prescription_text or self.digital_prescription_file),
+            "digital_prescription_text": self.digital_prescription_text,
+            "created_at": self.created_at.strftime("%b %d, %Y") if self.created_at else None
+        }
+
+
+class ConsultationParticipant(db.Model):
+    __tablename__ = 'consultation_participants'
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(db.Integer, db.ForeignKey('consultation_sessions.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    role = db.Column(db.String(30), nullable=False)
+    socket_id = db.Column(db.String(128), nullable=True)
+    joined_at = db.Column(db.DateTime, default=get_utc_now)
+    left_at = db.Column(db.DateTime, nullable=True)
+    media_state = db.Column(db.String(60), default='audio_video_active')
+
+    user = db.relationship('User', foreign_keys=[user_id])
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "session_id": self.session_id,
+            "user_id": self.user_id,
+            "user_name": self.user.name if self.user else "User",
+            "role": self.role,
+            "socket_id": self.socket_id,
+            "joined_at": self.joined_at.strftime("%I:%M:%S %p") if self.joined_at else None,
+            "left_at": self.left_at.strftime("%I:%M:%S %p") if self.left_at else None,
+            "media_state": self.media_state
+        }
+
+
+class HealthChatHistory(db.Model):
+    __tablename__ = 'health_chat_history'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    session_id = db.Column(db.String(64), default='default', index=True)
+    sender = db.Column(db.String(10), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    language = db.Column(db.String(10), default='en')
+    context_metadata_json = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+
+    def __init__(self, **kwargs):
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    @property
+    def context_metadata(self):
+        try:
+            return json.loads(self.context_metadata_json or '{}')
+        except Exception:
+            return {}
+
+    @context_metadata.setter
+    def context_metadata(self, val):
+        self.context_metadata_json = json.dumps(val if isinstance(val, dict) else {})
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "session_id": self.session_id,
+            "sender": self.sender,
+            "message": self.message,
+            "language": self.language,
+            "metadata": self.context_metadata,
+            "created_at": self.created_at.strftime("%I:%M %p") if self.created_at else None
+        }
+
+
 # -----------------------------------------------------------------------------
 # Database Schema Auto-Migration
 # -----------------------------------------------------------------------------
 def ensure_schema_migrations(database: SQLAlchemy):
-    """Safely updates SQLite tables with missing columns across versions."""
+    """Safely updates SQLite tables with missing columns across versions and creates any new tables."""
+    try:
+        database.create_all()
+    except Exception:
+        pass
     with database.engine.connect() as conn:
         migrations = [
             ('doctors', 'locality', "VARCHAR(100) DEFAULT 'Sevoke Road'"),
@@ -1271,6 +2037,8 @@ def ensure_schema_migrations(database: SQLAlchemy):
             ('pharmacies', 'reviews_count', "INTEGER DEFAULT 50"),
             ('users', 'pharmacy_id', "INTEGER REFERENCES pharmacies(id)"),
             ('users', 'doctor_id', "INTEGER REFERENCES doctors(id)"),
+            ('appointments', 'family_member_id', "INTEGER REFERENCES family_members(id)"),
+            ('prescriptions', 'family_member_id', "INTEGER REFERENCES family_members(id)"),
         ]
         for table, col, col_def in migrations:
             try:
@@ -3070,6 +3838,311 @@ def seed_database(database: SQLAlchemy):
             )
             database.session.add(notif)
             database.session.commit()
+
+        # Seed Customer Complaint Ticket (Sample)
+        if Complaint.query.count() == 0:
+            patient_user = User.query.filter_by(email="patient@example.com").first()
+            if patient_user:
+                demo_ticket = Complaint(
+                    ticket_number="MN-TKT-2026-1042",
+                    user_id=patient_user.id,
+                    category="ORDER",
+                    reference_id="MN-ORD-2026-1001",
+                    subject="Delivery instructions for Sevoke Road drop",
+                    description="Requesting delivery partner to call on mobile before reaching Panitanki More.",
+                    status="RESOLVED",
+                    admin_notes="Notified delivery partner Bikram Thapa. Customer request confirmed.",
+                    resolved_at=get_utc_now(),
+                    created_at=get_utc_now()
+                )
+                database.session.add(demo_ticket)
+                database.session.commit()
+
+        # Seed Audit Log (Sample)
+        if AuditLog.query.count() == 0:
+            admin_user = User.query.filter_by(role="admin").first()
+            sample_log = AuditLog(
+                user_id=admin_user.id if admin_user else None,
+                action="PROVIDER_VERIFICATION",
+                target_type="Doctor",
+                target_id="1",
+                ip_address="127.0.0.1",
+                details_json='{"provider_name": "Dr. Ananya Sharma", "status": "VERIFIED", "council": "West Bengal Medical Council"}',
+                created_at=get_utc_now()
+            )
+            database.session.add(sample_log)
+            database.session.commit()
+
+        # 12. Seed My Health Hub Ecosystem Sample Data (Patient Health Profile, Family, Reports, Schedules, Consultations)
+        patient_user = User.query.filter_by(email="patient@example.com").first()
+        if patient_user and PatientHealthProfile.query.filter_by(user_id=patient_user.id).count() == 0:
+            from datetime import date
+            demo_profile = PatientHealthProfile(
+                user_id=patient_user.id,
+                date_of_birth=date(1992, 6, 15),
+                gender="Male",
+                blood_group="B+ (Positive)",
+                height_cm=175.0,
+                weight_kg=72.0,
+                allergies_json=json.dumps(["Penicillin", "Dust Mites"]),
+                chronic_conditions_json=json.dumps(["Mild Hypertension"]),
+                past_surgeries="Appendectomy (2018)",
+                family_medical_history="Paternal history of Type 2 Diabetes",
+                current_medications="Telmisartan 40mg (Daily)",
+                emergency_contact_name="Suman Kumar",
+                emergency_contact_phone="+91 98320 11000",
+                emergency_contact_relation="Brother",
+                lifestyle_notes="Non-smoker, 30 min morning walks, low-sodium diet."
+            )
+            database.session.add(demo_profile)
+            database.session.commit()
+
+            # Seed Family Members
+            fam1 = FamilyMember(
+                primary_user_id=patient_user.id,
+                name="Suman Kumar",
+                relationship="Brother",
+                gender="Male",
+                date_of_birth=date(1995, 8, 20),
+                blood_group="B+ (Positive)",
+                allergies_json=json.dumps([]),
+                chronic_conditions_json=json.dumps([]),
+                emergency_phone="+91 98320 11000",
+                notes="Younger brother, contact for emergency assistance."
+            )
+            fam2 = FamilyMember(
+                primary_user_id=patient_user.id,
+                name="Meera Kumar",
+                relationship="Mother",
+                gender="Female",
+                date_of_birth=date(1964, 3, 10),
+                blood_group="O+ (Positive)",
+                allergies_json=json.dumps(["Sulfa drugs"]),
+                chronic_conditions_json=json.dumps(["Type 2 Diabetes Mellitus", "Osteoarthritis"]),
+                emergency_phone="+91 98320 22000",
+                notes="Requires routine HbA1c screening and daily blood sugar monitoring."
+            )
+            database.session.add_all([fam1, fam2])
+            database.session.commit()
+
+            # Seed Family Permissions
+            p1 = FamilyAccessPermission(
+                family_member_id=fam1.id,
+                granted_by_user_id=patient_user.id,
+                can_view_records=True,
+                can_upload_reports=True,
+                can_book_appointments=True,
+                can_manage_medicines=True,
+                consent_status="ACTIVE",
+                consent_notes="Authorized by primary family account holder."
+            )
+            p2 = FamilyAccessPermission(
+                family_member_id=fam2.id,
+                granted_by_user_id=patient_user.id,
+                can_view_records=True,
+                can_upload_reports=True,
+                can_book_appointments=True,
+                can_manage_medicines=True,
+                consent_status="ACTIVE",
+                consent_notes="Full health guardian access granted."
+            )
+            database.session.add_all([p1, p2])
+            database.session.commit()
+
+            # Seed Sample Medical Report with Results
+            sample_report = MedicalReport(
+                user_id=patient_user.id,
+                report_title="Comprehensive Health & Lipid Profile",
+                report_type="Biochemistry & Lipid Profile",
+                report_date=date(2026, 10, 15),
+                laboratory_name="NBMCH Diagnostics & Research Centre, Siliguri",
+                file_path="instance/uploads/medical_reports/sample_report_arun.pdf",
+                file_name="sample_report_arun.pdf",
+                file_type="pdf",
+                file_size_bytes=248000,
+                extracted_text="Complete Blood Count, Fasting Blood Sugar, Lipid Profile Report. Patient: Arun Kumar. Hemoglobin: 13.8 g/dL, Fasting Sugar: 98 mg/dL, Total Cholesterol: 215 mg/dL, Serum Creatinine: 0.9 mg/dL.",
+                ai_summary="Diagnostic panel demonstrates normal glycemic control and healthy kidney filtration. Total cholesterol is mildly elevated at 215 mg/dL. All blood cell counts are within standard clinical thresholds.",
+                ai_interpretation="Total Cholesterol is mildly above the recommended 200 mg/dL ceiling. Fasting glucose (98 mg/dL) and Serum Creatinine (0.9 mg/dL) are optimal. Please discuss lifestyle adjustments and dietary fiber with your physician.",
+                abnormal_count=1,
+                total_tests_count=6,
+                ocr_engine_used="PyMuPDF",
+                status="PROCESSED"
+            )
+            database.session.add(sample_report)
+            database.session.commit()
+
+            r1 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="Hemoglobin (Hb)",
+                test_category="Hematology",
+                measured_value=13.8,
+                value_text="13.8",
+                unit="g/dL",
+                reference_min=13.0,
+                reference_max=17.0,
+                reference_text="13.0 - 17.0 g/dL",
+                status="NORMAL",
+                terminology_explanation="The oxygen-carrying protein in red blood cells.",
+                clinical_note="Optimal oxygen carrying capacity."
+            )
+            r2 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="Fasting Blood Glucose",
+                test_category="Biochemistry",
+                measured_value=98.0,
+                value_text="98",
+                unit="mg/dL",
+                reference_min=70.0,
+                reference_max=100.0,
+                reference_text="70 - 100 mg/dL",
+                status="NORMAL",
+                terminology_explanation="Blood sugar concentration measured after an overnight fast.",
+                clinical_note="Normal fasting glycemic range."
+            )
+            r3 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="Total Cholesterol",
+                test_category="Lipid Profile",
+                measured_value=215.0,
+                value_text="215",
+                unit="mg/dL",
+                reference_min=125.0,
+                reference_max=200.0,
+                reference_text="125 - 200 mg/dL",
+                status="HIGH",
+                terminology_explanation="Total amount of cholesterol found in your bloodstream.",
+                clinical_note="Borderline high. Recommend low-saturated fat nutrition and cardio exercise."
+            )
+            r4 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="Serum Creatinine",
+                test_category="Renal Function",
+                measured_value=0.9,
+                value_text="0.9",
+                unit="mg/dL",
+                reference_min=0.7,
+                reference_max=1.3,
+                reference_text="0.7 - 1.3 mg/dL",
+                status="NORMAL",
+                terminology_explanation="Waste byproduct filtered by kidneys, measuring renal filtration efficiency.",
+                clinical_note="Normal kidney filtration."
+            )
+            r5 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="White Blood Cell Count (WBC)",
+                test_category="Hematology",
+                measured_value=7200.0,
+                value_text="7200",
+                unit="/cumm",
+                reference_min=4000.0,
+                reference_max=11000.0,
+                reference_text="4000 - 11000 /cumm",
+                status="NORMAL",
+                terminology_explanation="Immune system cells that defend against infections.",
+                clinical_note="No signs of acute infection or inflammatory elevation."
+            )
+            r6 = MedicalReportResult(
+                report_id=sample_report.id,
+                test_name="Platelet Count",
+                test_category="Hematology",
+                measured_value=2.4,
+                value_text="2.4",
+                unit="Lakhs/cumm",
+                reference_min=1.5,
+                reference_max=4.5,
+                reference_text="1.5 - 4.5 Lakhs/cumm",
+                status="NORMAL",
+                terminology_explanation="Blood cells crucial for proper clotting and healing.",
+                clinical_note="Adequate clotting reserve."
+            )
+            database.session.add_all([r1, r2, r3, r4, r5, r6])
+            database.session.commit()
+
+            # Seed Medicine Schedules
+            sched1 = MedicineSchedule(
+                user_id=patient_user.id,
+                medicine_name="Telma 40 Tablet",
+                dosage="1 Tablet (40mg)",
+                instructions="Take once daily after morning breakfast",
+                start_date=date(2026, 10, 1),
+                end_date=date(2026, 12, 31),
+                schedule_morning=True,
+                morning_time="08:30",
+                schedule_afternoon=False,
+                schedule_night=False,
+                total_quantity=30,
+                remaining_quantity=22,
+                refill_threshold=7,
+                is_active=True
+            )
+            sched2 = MedicineSchedule(
+                user_id=patient_user.id,
+                family_member_id=fam2.id,
+                medicine_name="Glycomet-GP 2 Tablet",
+                dosage="1 Tablet (500mg SR)",
+                instructions="Take with morning meal as prescribed by endocrinologist",
+                start_date=date(2026, 9, 15),
+                end_date=date(2026, 12, 15),
+                schedule_morning=True,
+                morning_time="09:00",
+                schedule_afternoon=False,
+                schedule_night=True,
+                night_time="20:30",
+                total_quantity=60,
+                remaining_quantity=38,
+                refill_threshold=10,
+                is_active=True
+            )
+            database.session.add_all([sched1, sched2])
+            database.session.commit()
+
+            # Seed Today's Dose Logs
+            today_date = date.today()
+            dose1 = MedicineDoseLog(
+                schedule_id=sched1.id,
+                dose_date=today_date,
+                time_of_day="morning",
+                scheduled_time="08:30",
+                status="TAKEN",
+                taken_at=get_utc_now(),
+                notes="Taken with water after oatmeal breakfast."
+            )
+            dose2 = MedicineDoseLog(
+                schedule_id=sched2.id,
+                dose_date=today_date,
+                time_of_day="morning",
+                scheduled_time="09:00",
+                status="TAKEN",
+                taken_at=get_utc_now(),
+                notes="Administered with morning tea."
+            )
+            dose3 = MedicineDoseLog(
+                schedule_id=sched2.id,
+                dose_date=today_date,
+                time_of_day="night",
+                scheduled_time="20:30",
+                status="PENDING",
+                notes=None
+            )
+            database.session.add_all([dose1, dose2, dose3])
+            database.session.commit()
+
+            # Seed Video Consultation Session
+            doc1 = Doctor.query.filter_by(specialty="General Physician").first()
+            if doc1:
+                from datetime import timedelta
+                vid_session = ConsultationSession(
+                    room_id="siliguri-room-consult-demo-2026",
+                    doctor_id=doc1.id,
+                    patient_user_id=patient_user.id,
+                    title="Telehealth Follow-up & Blood Pressure Review",
+                    scheduled_time=datetime.now() + timedelta(hours=2),
+                    status="SCHEDULED",
+                    consultation_notes="Routine 3-month hypertension checkup and review of lipid profile report.",
+                    created_at=get_utc_now()
+                )
+                database.session.add(vid_session)
+                database.session.commit()
 
 # -----------------------------------------------------------------------------
 # Standalone Model Diagnostics Runner

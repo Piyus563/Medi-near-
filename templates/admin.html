@@ -1,646 +1,816 @@
 {% extends 'base.html' %}
 
-{% block title %}Healthcare Administration &amp; Provider Moderation — MediNear AI{% endblock %}
+{% block title %}Healthcare SuperAdmin Command Center — MediNear AI{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<style>
+  .admin-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+  .admin-kpi-box {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 1.15rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .admin-tabs .nav-link {
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: #475569;
+    padding: 0.6rem 1rem;
+    border: 1px solid transparent;
+    transition: all 0.2s ease;
+  }
+  .admin-tabs .nav-link.active {
+    background: #087F8C;
+    color: #FFFFFF;
+    box-shadow: 0 4px 10px rgba(8, 127, 140, 0.2);
+  }
+  .admin-surface {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 1.5rem;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    margin-bottom: 1.5rem;
+  }
+  .badge-role {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.25rem 0.6rem;
+    border-radius: 9999px;
+  }
+  .role-admin { background: #FEF3C7; color: #92400E; }
+  .role-patient { background: #E0E7FF; color: #3730A3; }
+  .role-pharmacy { background: #DCFCE7; color: #166534; }
+  .role-delivery { background: #F3E8FF; color: #6B21A8; }
+  .role-provider { background: #CCFBF1; color: #115E59; }
+</style>
 {% endblock %}
 
 {% block content %}
-<div class="container dashboard-layout">
-  <!-- Admin Header Bar -->
+<div class="container-fluid" style="max-width: 1400px; margin: 1.5rem auto; padding: 0 1.25rem;">
+
+  <!-- Header Banner -->
   <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
       <div class="d-flex align-items-center gap-2 mb-1">
-        <span class="badge bg-dark text-white px-2 py-1"><i class="bi bi-shield-shaded"></i> SuperAdmin</span>
-        <span class="badge bg-success-subtle text-success border border-success-subtle">System Online</span>
+        <span class="badge bg-dark text-white px-2.5 py-1" style="font-size: 0.8rem;">
+          <i class="bi bi-shield-shaded me-1"></i> SuperAdmin Root
+        </span>
+        <span class="badge bg-success-subtle text-success border border-success-subtle">
+          Siliguri Node Active &bull; Database Verified
+        </span>
       </div>
-      <h1 class="h3 fw-bold mb-0">Healthcare Provider Operations</h1>
+      <h1 class="h3 fw-bold mb-0">Healthcare Provider Operations &amp; Moderation Center</h1>
     </div>
     <div class="d-flex gap-2">
-      <button type="button" class="btn btn-outline-teal btn-sm" id="btnExportRecords" onclick="showToast('Exporting registered provider registry to CSV/Excel format...', 'info');">
-        <i class="bi bi-download"></i> Export CSV
+      <button class="btn btn-outline-teal btn-sm" onclick="window.location.reload()">
+        <i class="bi bi-arrow-clockwise"></i> Refresh Stats
       </button>
-      <button type="button" class="btn btn-primary-teal btn-sm" data-bs-toggle="modal" data-bs-target="#addNewProviderModal">
-        <i class="bi bi-plus-lg"></i> Add New Provider
+      <button class="btn btn-primary-teal btn-sm" onclick="openAddProductModal()">
+        <i class="bi bi-plus-lg"></i> Add Medicine to Catalogue
       </button>
     </div>
   </div>
 
-  <!-- Operational Notice Banner -->
-  <div class="alert alert-info border border-info-subtle shadow-sm mb-4 d-flex align-items-start gap-2" style="font-size: 0.85rem;">
-    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-1"></i>
-    <div>
-      <strong>Admin Operational Console:</strong> Manage verified doctor credentials, medical facility listings, and incoming appointment queues. Status changes and provider additions update live in this interface and are prepared for Flask ORM models.
+  <!-- Operational Metrics KPI Row -->
+  <div class="admin-kpi-grid">
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Gross Paid Revenue</div>
+      <div class="fs-4 fw-bold text-success">₹{{ "%.2f"|format(total_revenue) }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">Verified Payments</div>
+    </div>
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Total Orders</div>
+      <div class="fs-4 fw-bold text-dark">{{ total_orders }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">{{ delivered_orders }} Delivered &bull; {{ cancelled_orders }} Cancelled</div>
+    </div>
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Catalogue Medicines</div>
+      <div class="fs-4 fw-bold text-primary">{{ catalogue_size }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">{{ active_pharmacies }} Connected Pharmacies</div>
+    </div>
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Doctor Appointments</div>
+      <div class="fs-4 fw-bold text-dark">{{ total_appointments }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">{{ active_doctors }} Doctors Listed</div>
+    </div>
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Pending Rx Reviews</div>
+      <div class="fs-4 fw-bold {{ 'text-danger' if pending_rx|length > 0 else 'text-muted' }}">{{ pending_rx|length }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">Awaiting Pharmacist</div>
+    </div>
+    <div class="admin-kpi-box">
+      <div class="text-muted" style="font-size: 0.75rem; font-weight: 700; text-transform: uppercase;">Open Grievances</div>
+      <div class="fs-4 fw-bold {{ 'text-warning' if complaints_list|length > 0 else 'text-muted' }}">{{ complaints_list|length }}</div>
+      <div class="text-muted" style="font-size: 0.75rem;">Support Tickets</div>
     </div>
   </div>
 
-  <!-- Summary KPI Metrics Cards -->
-  <div class="row g-3 mb-4">
-    <div class="col-lg-3 col-sm-6">
-      <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-teal">
-          <i class="bi bi-person-badge-fill"></i>
-        </div>
-        <div>
-          <div class="stat-value" id="kpiTotalDoctors">{{ doctors|length }}</div>
-          <div class="stat-label">Listed Doctors</div>
-        </div>
-      </div>
-    </div>
+  <!-- Navigation Tabs -->
+  <ul class="nav admin-tabs mb-4 flex-wrap gap-2" id="adminConsoleTabs" role="tablist">
+    <li class="nav-item">
+      <button class="nav-link active" id="tab-analytics" data-bs-toggle="pill" data-bs-target="#pane-analytics" type="button" role="tab">
+        <i class="bi bi-graph-up me-1"></i> Analytics &amp; Inventory
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-products" data-bs-toggle="pill" data-bs-target="#pane-products" type="button" role="tab">
+        <i class="bi bi-capsule me-1"></i> Product Catalogue ({{ products_list|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-orders" data-bs-toggle="pill" data-bs-target="#pane-orders" type="button" role="tab">
+        <i class="bi bi-box-seam me-1"></i> Orders &amp; Delivery ({{ recent_orders|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-prescriptions" data-bs-toggle="pill" data-bs-target="#pane-prescriptions" type="button" role="tab">
+        <i class="bi bi-file-earmark-medical me-1"></i> Prescriptions Queue ({{ pending_rx|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-providers" data-bs-toggle="pill" data-bs-target="#pane-providers" type="button" role="tab">
+        <i class="bi bi-hospital me-1"></i> Doctors &amp; Clinics ({{ doctors_list|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-grievances" data-bs-toggle="pill" data-bs-target="#pane-grievances" type="button" role="tab">
+        <i class="bi bi-life-preserver me-1"></i> Grievances &amp; Complaints ({{ complaints_list|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-users" data-bs-toggle="pill" data-bs-target="#pane-users" type="button" role="tab">
+        <i class="bi bi-people me-1"></i> Users &amp; RBAC Roles ({{ users_list|length }})
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" id="tab-audit" data-bs-toggle="pill" data-bs-target="#pane-audit" type="button" role="tab">
+        <i class="bi bi-shield-check me-1"></i> Security Audit Logs ({{ audit_logs_list|length }})
+      </button>
+    </li>
+  </ul>
 
-    <div class="col-lg-3 col-sm-6">
-      <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-blue">
-          <i class="bi bi-hospital-fill"></i>
-        </div>
-        <div>
-          <div class="stat-value">{{ hospitals|length }}</div>
-          <div class="stat-label">Partner Hospitals</div>
-        </div>
-      </div>
-    </div>
+  <!-- Tab Content Panes -->
+  <div class="tab-content" id="adminConsoleTabContent">
 
-    <div class="col-lg-3 col-sm-6">
-      <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-mint">
-          <i class="bi bi-capsule-pill"></i>
-        </div>
-        <div>
-          <div class="stat-value">{{ pharmacies|length }}</div>
-          <div class="stat-label">Active Pharmacies</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-lg-3 col-sm-6">
-      <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-amber">
-          <i class="bi bi-inbox-fill"></i>
-        </div>
-        <div>
-          <div class="stat-value" id="kpiPendingRequests">3</div>
-          <div class="stat-label">Appointment Requests</div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Main Section: Provider Management Table -->
-  <div class="row g-4">
-    <!-- Sidebar Navigation -->
-    <div class="col-lg-3">
-      <div class="admin-sidebar">
-        <div class="text-uppercase text-muted fw-bold mb-3 ps-2" style="font-size: 0.72rem; letter-spacing: 0.8px;">
-          Navigation
-        </div>
-        <ul class="admin-sidebar-menu">
-          <li>
-            <a href="#providersSection" class="admin-sidebar-link active">
-              <i class="bi bi-people-fill"></i> Provider Management
-            </a>
-          </li>
-          <li>
-            <a href="#appointmentsSection" class="admin-sidebar-link">
-              <i class="bi bi-calendar-range-fill"></i> Appointment Queue
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('doctors') }}" class="admin-sidebar-link">
-              <i class="bi bi-eye-fill"></i> Public Directory View
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('hospitals') }}" class="admin-sidebar-link">
-              <i class="bi bi-hospital"></i> Hospitals Directory
-            </a>
-          </li>
-          <li>
-            <a href="{{ url_for('pharmacies') }}" class="admin-sidebar-link">
-              <i class="bi bi-capsule"></i> Pharmacy Inventory
-            </a>
-          </li>
-        </ul>
-
-        <div class="mt-4 pt-3 border-top text-muted ps-2" style="font-size: 0.75rem;">
-          <div class="fw-semibold text-dark mb-1">Server Status:</div>
-          <div><i class="bi bi-check-circle-fill text-success"></i> Flask 3.0 API Active</div>
-          <div><i class="bi bi-shield-lock-fill text-primary"></i> CSRF Protection Ready</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Main Content Area -->
-    <div class="col-lg-9">
-      <!-- Section 1: Provider Directory Management -->
-      <div class="medinear-card p-4 mb-4" id="providersSection">
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-          <div>
-            <h2 class="h5 fw-bold mb-0">Healthcare Providers Directory</h2>
-            <div class="text-muted" style="font-size: 0.82rem;">Manage verification badges, clinical status, and records.</div>
-          </div>
-
-          <!-- Table Search Input -->
-          <div style="min-width: 240px;">
-            <div class="search-input-group">
-              <i class="bi bi-search icon"></i>
-              <input type="text" class="form-control form-control-sm" id="adminProviderSearch" placeholder="Search provider or specialty...">
+    <!-- 1. Analytics & Inventory Pane -->
+    <div class="tab-pane fade show active" id="pane-analytics" role="tabpanel">
+      <div class="row g-3">
+        <!-- Order Breakdown -->
+        <div class="col-lg-6">
+          <div class="admin-surface h-100">
+            <h5 class="fw-bold mb-3">Order Status Pipeline</h5>
+            <div class="d-flex flex-column gap-2">
+              <div class="d-flex justify-content-between p-2 rounded bg-light">
+                <span>Placed &amp; Awaiting Confirmation</span>
+                <span class="badge bg-primary rounded-pill">{{ placed_orders }}</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light">
+                <span>Accepted by Pharmacy</span>
+                <span class="badge bg-info text-dark rounded-pill">{{ accepted_orders }}</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light">
+                <span>Dispatched / Out for Delivery</span>
+                <span class="badge bg-warning text-dark rounded-pill">{{ dispatched_orders }}</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light">
+                <span>Delivered Successfully</span>
+                <span class="badge bg-success rounded-pill">{{ delivered_orders }}</span>
+              </div>
+              <div class="d-flex justify-content-between p-2 rounded bg-light">
+                <span>Cancelled / Returned</span>
+                <span class="badge bg-danger rounded-pill">{{ cancelled_orders }}</span>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="appointment-table-wrap">
+        <!-- Low Stock Alerts -->
+        <div class="col-lg-6">
+          <div class="admin-surface h-100">
+            <h5 class="fw-bold mb-3">Pharmacy Low Stock Alerts (&le; Reorder Threshold)</h5>
+            {% if low_stock_records %}
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Product</th>
+                      <th>Pharmacy</th>
+                      <th>Stock Remaining</th>
+                      <th>Threshold</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for inv in low_stock_records %}
+                    <tr>
+                      <td class="fw-semibold">{{ inv.product.name if inv.product else 'Medicine #' + (inv.product_id|string) }}</td>
+                      <td>{{ inv.pharmacy.name if inv.pharmacy else 'Pharmacy #' + (inv.pharmacy_id|string) }}</td>
+                      <td><span class="badge bg-danger">{{ inv.stock_quantity }} units</span></td>
+                      <td>{{ inv.reorder_threshold }} units</td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <div class="text-muted text-center py-4">All pharmacy stocks are operating safely above thresholds.</div>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- Payments Reconciliation -->
+        <div class="col-12">
+          <div class="admin-surface">
+            <h5 class="fw-bold mb-3">Recent Payments &amp; Financial Reconciliation</h5>
+            {% if payments_list %}
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Transaction Ref</th>
+                      <th>Order #</th>
+                      <th>Gateway &amp; Method</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Timestamp</th>
+                      <th class="text-end">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for pay in payments_list %}
+                    <tr>
+                      <td><code>{{ pay.transaction_ref or pay.payment_id }}</code></td>
+                      <td class="fw-bold">{{ pay.order.order_number if pay.order else '-' }}</td>
+                      <td>{{ pay.gateway }} &bull; {{ pay.payment_method }}</td>
+                      <td class="fw-bold text-success">₹{{ "%.2f"|format(pay.amount) }}</td>
+                      <td>
+                        <span class="badge {% if pay.status == 'SUCCESSFUL' %}bg-success{% elif pay.status == 'REFUNDED' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                          {{ pay.status }}
+                        </span>
+                      </td>
+                      <td>{{ pay.created_at.strftime('%d %b, %H:%M') if pay.created_at else '-' }}</td>
+                      <td class="text-end">
+                        {% if pay.status == 'SUCCESSFUL' %}
+                        <button class="btn btn-outline-danger btn-sm" onclick="refundPayment({{ pay.id }})">Refund</button>
+                        {% else %}
+                        <span class="text-muted" style="font-size: 0.8rem;">Settled</span>
+                        {% endif %}
+                      </td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <div class="text-muted text-center py-3">No payments recorded.</div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Product Catalogue Moderation Pane -->
+    <div class="tab-pane fade" id="pane-products" role="tabpanel">
+      <div class="admin-surface">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <h5 class="fw-bold mb-0">Product Catalogue Moderation</h5>
+          <button class="btn btn-primary-teal btn-sm" onclick="openAddProductModal()">
+            <i class="bi bi-plus-lg"></i> Add New Product
+          </button>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>ID</th>
+                <th>Medicine Name</th>
+                <th>Category</th>
+                <th>Prescription</th>
+                <th>MRP / Price</th>
+                <th>Stock Units</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in products_list %}
+              <tr>
+                <td><code>#{{ p.id }}</code></td>
+                <td>
+                  <div class="fw-bold">{{ p.name }}</div>
+                  <div class="text-muted" style="font-size: 0.78rem;">{{ p.generic_name }} &bull; {{ p.dosage_form }}</div>
+                </td>
+                <td><span class="badge bg-light text-dark border">{{ p.category }}</span></td>
+                <td>
+                  {% if p.is_prescription_required %}
+                    <span class="badge bg-danger-subtle text-danger border">Rx Required</span>
+                  {% else %}
+                    <span class="badge bg-success-subtle text-success border">OTC</span>
+                  {% endif %}
+                </td>
+                <td class="fw-bold">₹{{ "%.2f"|format(p.price) }}</td>
+                <td>
+                  <span class="badge {% if p.stock > 10 %}bg-success-subtle text-success{% else %}bg-danger-subtle text-danger{% endif %} border">
+                    {{ p.stock }} units
+                  </span>
+                </td>
+                <td class="text-end">
+                  <div class="btn-group btn-group-sm">
+                    <button class="btn btn-outline-secondary" onclick="editProduct({{ p.id }}, '{{ p.name }}', {{ p.price }}, {{ p.stock }})">Edit</button>
+                    <button class="btn btn-outline-danger" onclick="deleteProduct({{ p.id }})">Delete</button>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Orders & Delivery Logistics Pane -->
+    <div class="tab-pane fade" id="pane-orders" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">Live Order Logistics &amp; Delivery Tracking</h5>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Order Number</th>
+                <th>Customer</th>
+                <th>Locality</th>
+                <th>Total</th>
+                <th>Payment</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ord in recent_orders %}
+              <tr>
+                <td class="fw-bold">{{ ord.order_number }}</td>
+                <td>{{ ord.customer_name }}</td>
+                <td>{{ ord.delivery_locality }}</td>
+                <td class="fw-bold">₹{{ "%.2f"|format(ord.total_amount) }}</td>
+                <td><span class="badge bg-light text-dark border">{{ ord.payment_status }}</span></td>
+                <td><span class="badge bg-primary-subtle text-primary border">{{ ord.status }}</span></td>
+                <td class="text-end">
+                  <a href="{{ url_for('order_tracking', order_number=ord.order_number) }}" class="btn btn-outline-teal btn-sm">Timeline</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Prescription Review Queue Pane -->
+    <div class="tab-pane fade" id="pane-prescriptions" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">Pharmacist Prescription Verification Queue</h5>
+        {% if pending_rx %}
           <div class="table-responsive">
-            <table class="table appointment-table align-middle mb-0" id="adminProvidersTable">
-              <thead>
+            <table class="table align-middle mb-0">
+              <thead class="table-light">
                 <tr>
-                  <th>Provider</th>
-                  <th>Specialty / Facility</th>
-                  <th>Location</th>
-                  <th>Fee / Rate</th>
-                  <th>Status</th>
-                  <th class="text-end">Moderation</th>
+                  <th>Rx ID</th>
+                  <th>Patient User ID</th>
+                  <th>Uploaded At</th>
+                  <th>Document</th>
+                  <th class="text-end">Review Decision</th>
                 </tr>
               </thead>
               <tbody>
-                {% for doc in doctors %}
-                <tr class="admin-provider-row" data-id="{{ doc.id }}" data-name="{{ doc.name|lower }}" data-specialty="{{ doc.specialty|lower }}">
+                {% for rx in pending_rx %}
+                <tr>
+                  <td><code>#RX-{{ rx.id }}</code></td>
+                  <td>User #{{ rx.user_id }}</td>
+                  <td>{{ rx.uploaded_at.strftime('%d %b, %H:%M') }}</td>
                   <td>
-                    <div class="d-flex align-items-center gap-2">
-                      <img src="{{ doc.avatar }}" alt="" class="rounded-circle" style="width: 38px; height: 38px; object-fit: cover;">
-                      <div>
-                        <div class="fw-bold text-dark">{{ doc.name }}</div>
-                        <div class="text-muted" style="font-size: 0.75rem;">ID: DOC-{{ doc.id }}02</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <span class="badge-specialty">{{ doc.specialty }}</span>
-                    <div class="text-muted" style="font-size: 0.78rem;">{{ doc.clinic_name }}</div>
-                  </td>
-                  <td>
-                    <div class="text-dark fw-medium" style="font-size: 0.82rem;">{{ doc.city }}</div>
-                  </td>
-                  <td>
-                    {% if doc.consultation_fee %}
-                      <span class="fw-semibold text-primary">₹{{ doc.consultation_fee }}</span>
-                    {% else %}
-                      <span class="text-muted" style="font-size: 0.78rem;">Unverified</span>
-                    {% endif %}
-                  </td>
-                  <td>
-                    {% if doc.verification_status %}
-                      <button type="button" class="provider-toggle-btn btn-verified" data-doc-id="{{ doc.id }}" title="Click to change status">
-                        <i class="bi bi-patch-check-fill"></i> Verified
-                      </button>
-                    {% else %}
-                      <button type="button" class="provider-toggle-btn btn-pending" data-doc-id="{{ doc.id }}" title="Click to approve">
-                        <i class="bi bi-clock"></i> Pending
-                      </button>
-                    {% endif %}
+                    <a href="{{ url_for('view_prescription_file', prescription_id=rx.id) }}" target="_blank" class="btn btn-outline-teal btn-sm">
+                      <i class="bi bi-eye"></i> View Prescription
+                    </a>
                   </td>
                   <td class="text-end">
-                    <div class="btn-group btn-group-sm">
-                      <button type="button" class="btn btn-outline-secondary btn-edit-provider" data-id="{{ doc.id }}" data-name="{{ doc.name }}" data-specialty="{{ doc.specialty }}" data-city="{{ doc.city }}" data-fee="{{ doc.consultation_fee or '' }}" title="Edit Details">
-                        <i class="bi bi-pencil"></i>
-                      </button>
-                      <button type="button" class="btn btn-outline-danger btn-deactivate-provider" data-id="{{ doc.id }}" data-name="{{ doc.name }}" title="Deactivate Provider">
-                        <i class="bi bi-trash"></i>
-                      </button>
-                    </div>
+                    <button class="btn btn-success btn-sm me-1" onclick="reviewPrescription({{ rx.id }}, 'APPROVED')">Approve Rx</button>
+                    <button class="btn btn-danger btn-sm" onclick="reviewPrescription({{ rx.id }}, 'REJECTED')">Reject Rx</button>
                   </td>
                 </tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
-        </div>
+        {% else %}
+          <div class="text-center py-4 text-muted">
+            <div style="font-size: 2rem;">✅</div>
+            No pending prescription reviews. All submissions verified.
+          </div>
+        {% endif %}
+      </div>
+    </div>
 
-        <div class="d-flex justify-content-between align-items-center mt-3 pt-2 text-muted" style="font-size: 0.8rem;">
-          <span>Showing {{ doctors|length }} providers</span>
-          <nav aria-label="Table pagination">
-            <ul class="pagination pagination-sm mb-0">
-              <li class="page-item disabled"><a class="page-link" href="#">Prev</a></li>
-              <li class="page-item active"><a class="page-link" href="#">1</a></li>
-              <li class="page-item"><a class="page-link" href="#">2</a></li>
-              <li class="page-item"><a class="page-link" href="#">Next</a></li>
-            </ul>
-          </nav>
+    <!-- 5. Doctors & Clinics Moderation Pane -->
+    <div class="tab-pane fade" id="pane-providers" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">Healthcare Providers &amp; Doctors (Siliguri)</h5>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Doctor</th>
+                <th>Specialization</th>
+                <th>Hospital Affiliation</th>
+                <th>OPD Fee</th>
+                <th>WBMC Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for doc in doctors_list %}
+              <tr>
+                <td>
+                  <div class="fw-bold">{{ doc.name }}</div>
+                  <div class="text-muted" style="font-size: 0.78rem;">{{ doc.experience_years }} yrs experience</div>
+                </td>
+                <td><span class="badge bg-light text-dark border">{{ doc.specialization }}</span></td>
+                <td>{{ doc.hospital.name if doc.hospital else 'Siliguri Hospital' }}</td>
+                <td class="fw-bold">₹{{ doc.consultation_fee }}</td>
+                <td><span class="badge bg-success-subtle text-success border">WBMC Verified</span></td>
+                <td class="text-end">
+                  <a href="{{ url_for('doctor_profile', doctor_id=doc.id) }}" class="btn btn-outline-teal btn-sm">View Profile</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </div>
+    </div>
 
-      <!-- Section 2: Appointment Requests Queue -->
-      <div class="medinear-card p-4" id="appointmentsSection">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-          <div>
-            <h2 class="h5 fw-bold mb-0">Appointment Requests Queue</h2>
-            <div class="text-muted" style="font-size: 0.82rem;">Incoming patient booking requests awaiting clinic approval.</div>
-          </div>
-          <span class="badge bg-warning-subtle text-warning border px-2 py-1">3 Pending Requests</span>
-        </div>
-
-        <div class="appointment-table-wrap">
+    <!-- 6. Grievances & Support Complaints Pane -->
+    <div class="tab-pane fade" id="pane-grievances" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">Customer Grievance Resolution Desk</h5>
+        {% if complaints_list %}
           <div class="table-responsive">
-            <table class="table appointment-table align-middle mb-0">
-              <thead>
+            <table class="table align-middle mb-0">
+              <thead class="table-light">
                 <tr>
-                  <th>Request ID</th>
-                  <th>Patient</th>
-                  <th>Assigned Doctor</th>
-                  <th>Requested Slot</th>
-                  <th>Action</th>
+                  <th>Ticket</th>
+                  <th>Category</th>
+                  <th>Subject &amp; Issue</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                  <th class="text-end">Action</th>
                 </tr>
               </thead>
-              <tbody id="adminAppointmentRequestsTbody">
-                {% for apt in appointments %}
+              <tbody>
+                {% for comp in complaints_list %}
                 <tr>
-                  <td><span class="badge bg-light text-dark border">{{ apt.booking_ref or apt.id }}</span></td>
+                  <td><code>{{ comp.ticket_number }}</code></td>
+                  <td><span class="badge bg-light text-dark border">{{ comp.category }}</span></td>
                   <td>
-                    <div class="fw-bold text-dark">{{ apt.patient_name }}</div>
-                    <div class="text-muted" style="font-size: 0.78rem;">{{ apt.patient_phone }}</div>
+                    <div class="fw-bold">{{ comp.subject }}</div>
+                    <div class="text-muted" style="font-size: 0.8rem;">{{ comp.description[:60] }}...</div>
+                    {% if comp.resolution_notes %}
+                    <div class="text-success" style="font-size: 0.75rem;"><strong>Resolution:</strong> {{ comp.resolution_notes }}</div>
+                    {% endif %}
                   </td>
                   <td>
-                    <div class="fw-medium text-dark">{{ apt.doctor_name }}</div>
-                    <div class="text-muted" style="font-size: 0.78rem;">{{ apt.specialty }}</div>
+                    <span class="badge {% if comp.status == 'RESOLVED' %}bg-success{% elif comp.status == 'IN_PROGRESS' %}bg-primary{% else %}bg-warning text-dark{% endif %}">
+                      {{ comp.status }}
+                    </span>
                   </td>
-                  <td>
-                    <div class="fw-medium text-dark">{{ apt.date }} &bull; {{ apt.time_slot }}</div>
-                    <span class="badge bg-light text-secondary border">{{ apt.mode }}</span>
-                  </td>
-                  <td>
-                    <div class="d-flex gap-1 align-items-center">
-                      {% if apt.status == 'Confirmed' %}
-                        <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle"></i> Confirmed</span>
-                      {% elif apt.status == 'Cancelled' %}
-                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-x-circle"></i> Cancelled</span>
-                      {% else %}
-                        <button type="button" class="btn btn-success btn-sm btn-approve-request" data-apt-id="{{ apt.id }}" title="Approve Request">
-                          <i class="bi bi-check-lg"></i> Approve
-                        </button>
-                        <button type="button" class="btn btn-outline-danger btn-sm btn-reject-request" data-apt-id="{{ apt.id }}" title="Decline Request">
-                          <i class="bi bi-x-lg"></i>
-                        </button>
-                      {% endif %}
-                    </div>
+                  <td>{{ comp.created_at.strftime('%d %b, %H:%M') }}</td>
+                  <td class="text-end">
+                    {% if comp.status != 'RESOLVED' %}
+                    <button class="btn btn-outline-success btn-sm" onclick="resolveComplaint('{{ comp.ticket_number }}')">Resolve</button>
+                    {% else %}
+                    <span class="text-muted" style="font-size: 0.8rem;">Closed</span>
+                    {% endif %}
                   </td>
                 </tr>
                 {% endfor %}
               </tbody>
             </table>
           </div>
+        {% else %}
+          <div class="text-center py-4 text-muted">No open complaints reported.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- 7. Users & RBAC Management Pane -->
+    <div class="tab-pane fade" id="pane-users" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">User Registry &amp; Role-Based Access Control</h5>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Current Role</th>
+                <th class="text-end">Change Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for u in users_list %}
+              <tr>
+                <td><code>#{{ u.id }}</code></td>
+                <td class="fw-bold">{{ u.name }}</td>
+                <td>{{ u.email }}</td>
+                <td>{{ u.phone }}</td>
+                <td>
+                  <span class="badge-role role-{{ u.role.split('_')[0] if u.role else 'patient' }}">{{ u.role }}</span>
+                </td>
+                <td class="text-end">
+                  <select class="form-select form-select-sm d-inline-block" style="width: auto;" onchange="changeUserRole({{ u.id }}, this.value)">
+                    <option value="patient" {{ 'selected' if u.role == 'patient' else '' }}>Patient</option>
+                    <option value="pharmacy_staff" {{ 'selected' if u.role == 'pharmacy_staff' else '' }}>Pharmacy Staff</option>
+                    <option value="delivery_operator" {{ 'selected' if u.role == 'delivery_operator' else '' }}>Delivery Operator</option>
+                    <option value="healthcare_provider" {{ 'selected' if u.role == 'healthcare_provider' else '' }}>Doctor Provider</option>
+                    <option value="admin" {{ 'selected' if u.role == 'admin' else '' }}>SuperAdmin</option>
+                  </select>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
+
+    <!-- 8. Security Audit Logs Pane -->
+    <div class="tab-pane fade" id="pane-audit" role="tabpanel">
+      <div class="admin-surface">
+        <h5 class="fw-bold mb-3">Security &amp; Administrative Audit Trail</h5>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>ID</th>
+                <th>Timestamp (UTC)</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>User / IP</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for log in audit_logs_list %}
+              <tr>
+                <td><code>#{{ log.id }}</code></td>
+                <td style="font-size: 0.8rem;">{{ log.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td><span class="badge bg-dark">{{ log.action }}</span></td>
+                <td>{{ log.target_type }} #{{ log.target_id }}</td>
+                <td style="font-size: 0.82rem;">{{ log.user.email if log.user else 'System' }} &bull; {{ log.ip_address }}</td>
+                <td style="font-size: 0.82rem;">{{ log.details }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
   </div>
 </div>
 
-<!-- Add New Provider Modal -->
-<div class="modal fade" id="addNewProviderModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-lg">
+<!-- Modal: Add New Product -->
+<div class="modal fade" id="addProductModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow-lg rounded-4">
       <div class="modal-header py-3 px-4 border-bottom bg-light">
-        <h5 class="modal-title fw-bold">Register New Healthcare Provider</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <h5 class="modal-title fw-bold"><i class="bi bi-capsule text-primary me-1"></i> Add Medicine to Catalogue</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body p-4">
-        <form id="newProviderForm" novalidate>
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Doctor Full Name <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="newDocName" placeholder="e.g. Dr. Siddharth Verma" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Specialty <span class="text-danger">*</span></label>
-              <select class="form-select" id="newDocSpecialty" required>
-                <option value="General Physician">General Physician</option>
-                <option value="Cardiologist">Cardiologist</option>
-                <option value="Dermatologist">Dermatologist</option>
-                <option value="Dentist">Dentist</option>
-                <option value="Pediatrician">Pediatrician</option>
-                <option value="Eye Specialist">Eye Specialist</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Qualifications &amp; Degrees <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="newDocQual" placeholder="e.g. MBBS, MD - Medicine" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Years of Experience</label>
-              <input type="number" class="form-control" id="newDocExp" placeholder="e.g. 10" min="1" max="60" value="8">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Clinic / Hospital Name <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="newDocClinic" placeholder="e.g. Lifeline Clinic" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">City / Locality <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="newDocCity" placeholder="e.g. Delhi NCR" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Consultation Fee (₹)</label>
-              <input type="number" class="form-control" id="newDocFee" placeholder="e.g. 700" min="0">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold text-dark" style="font-size: 0.88rem;">Initial Verification Status</label>
-              <select class="form-select" id="newDocStatus">
-                <option value="true">Verified (Approved)</option>
-                <option value="false">Pending Medical Council Review</option>
-              </select>
-            </div>
+        <div class="mb-3">
+          <label class="form-label fw-semibold" style="font-size: 0.88rem;">Medicine Name</label>
+          <input type="text" id="newProdName" class="form-control" placeholder="e.g., Paracetamol 650mg">
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Generic Name</label>
+            <input type="text" id="newProdGeneric" class="form-control" placeholder="e.g., Acetaminophen">
           </div>
-          <div class="modal-footer border-0 px-0 pb-0 pt-4 mt-3">
-            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-            <button type="submit" class="btn btn-primary-teal">
-              <i class="bi bi-check-circle"></i> Save Provider Record
-            </button>
+          <div class="col-6">
+            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Category</label>
+            <select id="newProdCategory" class="form-select">
+              <option value="Fever & Pain Relief">Fever &amp; Pain Relief</option>
+              <option value="Cardiology">Cardiology</option>
+              <option value="Diabetology">Diabetology</option>
+              <option value="Antibiotics">Antibiotics</option>
+              <option value="Dermatology">Dermatology</option>
+              <option value="Vitamins & Supplements">Vitamins &amp; Supplements</option>
+            </select>
           </div>
-        </form>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Selling Price (₹)</label>
+            <input type="number" id="newProdPrice" class="form-control" step="0.5" value="50.0">
+          </div>
+          <div class="col-6">
+            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Initial Stock Units</label>
+            <input type="number" id="newProdStock" class="form-control" value="100">
+          </div>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="newProdRx">
+          <label class="form-check-label fw-semibold" for="newProdRx">
+            Requires Doctor's Prescription (Schedule H/H1)
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer border-0 px-4 pb-4 pt-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary-teal" onclick="submitNewProduct()">Create Medicine</button>
       </div>
     </div>
   </div>
 </div>
-{% endblock %}
 
-{% block scripts %}
 <script>
-document.addEventListener('DOMContentLoaded', () => {
-  // Provider table live search
-  const searchInput = document.getElementById('adminProviderSearch');
-  const rows = document.querySelectorAll('.admin-provider-row');
+function openAddProductModal() {
+  const el = document.getElementById('addProductModal');
+  const modal = new bootstrap.Modal(el);
+  modal.show();
+}
 
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      const q = searchInput.value.trim().toLowerCase();
-      rows.forEach(r => {
-        const name = r.getAttribute('data-name') || '';
-        const spec = r.getAttribute('data-specialty') || '';
-        if (!q || name.includes(q) || spec.includes(q)) {
-          r.classList.remove('d-none');
-        } else {
-          r.classList.add('d-none');
-        }
+async function submitNewProduct() {
+  const name = document.getElementById('newProdName').value.trim();
+  const generic_name = document.getElementById('newProdGeneric').value.trim();
+  const category = document.getElementById('newProdCategory').value;
+  const price = parseFloat(document.getElementById('newProdPrice').value) || 0;
+  const stock = parseInt(document.getElementById('newProdStock').value) || 0;
+  const is_rx = document.getElementById('newProdRx').checked;
+
+  if (!name) {
+    alert('Product name is required.');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/products/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name, generic_name, category, price, stock,
+        is_prescription_required: is_rx
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Product created successfully.');
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error creating product.');
+    }
+  } catch (err) {
+    console.error(err);
+    alert('Network error.');
+  }
+}
+
+async function editProduct(id, currentName, currentPrice, currentStock) {
+  const newPrice = prompt(`Update Price for "${currentName}" (₹):`, currentPrice);
+  if (newPrice === null) return;
+  const newStock = prompt(`Update Stock Units for "${currentName}":`, currentStock);
+  if (newStock === null) return;
+
+  try {
+    const res = await fetch(`/api/admin/products/${id}/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        price: parseFloat(newPrice),
+        stock: parseInt(newStock)
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error updating product.');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function deleteProduct(id) {
+  if (confirm(`Are you sure you want to delete Product #${id}?`)) {
+    try {
+      const res = await fetch(`/api/admin/products/${id}/delete`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        window.location.reload();
+      } else {
+        alert(data.message || 'Error deleting product.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+}
+
+async function reviewPrescription(rxId, status) {
+  const notes = prompt(`Pharmacist Review Notes for ${status}:`, status === 'APPROVED' ? 'Verified with registered MBBS prescriber' : 'Illegible prescription details');
+  if (notes === null) return;
+
+  try {
+    const res = await fetch(`/api/prescriptions/${rxId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, notes })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert(`Prescription #${rxId} marked as ${status}.`);
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error reviewing prescription.');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function resolveComplaint(ticketNumber) {
+  const notes = prompt('Enter resolution summary for customer:', 'Resolved by MediNear Support team');
+  if (!notes) return;
+
+  try {
+    const res = await fetch(`/api/admin/complaints/${ticketNumber}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolution_notes: notes })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert(`Ticket ${ticketNumber} resolved.`);
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error resolving ticket.');
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function changeUserRole(userId, newRole) {
+  if (confirm(`Change user #${userId} role to "${newRole}"?`)) {
+    try {
+      const res = await fetch(`/api/admin/users/${userId}/role`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
       });
-    });
+      const data = await res.json();
+      if (data.success) {
+        alert(`User role updated to ${newRole}.`);
+        window.location.reload();
+      } else {
+        alert(data.message || 'Error updating user role.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
   }
+}
 
-  // Verification status toggle
-  document.querySelectorAll('.provider-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const docId = btn.getAttribute('data-doc-id');
-      if (!docId) return;
+async function refundPayment(paymentId) {
+  const reason = prompt('Reason for processing refund:', 'Customer return / order cancelled');
+  if (!reason) return;
 
-      try {
-        const response = await fetch(`/api/admin/providers/${docId}/toggle-status`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          }
-        });
-        const result = await response.json();
-
-        if (response.ok && result.success) {
-          if (result.verification_status) {
-            btn.className = 'provider-toggle-btn btn-verified';
-            btn.innerHTML = '<i class="bi bi-patch-check-fill"></i> Verified';
-            showToast('Provider verification approved in SQLite database!', 'success');
-          } else {
-            btn.className = 'provider-toggle-btn btn-pending';
-            btn.innerHTML = '<i class="bi bi-clock"></i> Pending';
-            showToast('Provider verification set to Pending in SQLite database.', 'warning');
-          }
-        } else {
-          showToast(result.message || 'Error updating status in database.', 'warning');
-        }
-      } catch (err) {
-        showToast('Connection error updating provider.', 'error');
-      }
+  try {
+    const res = await fetch(`/api/payments/${paymentId}/refund`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason })
     });
-  });
-
-  // Delete / suspend provider
-  document.querySelectorAll('.btn-deactivate-provider').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const docId = btn.getAttribute('data-id');
-      const name = btn.getAttribute('data-name');
-      if (!confirm(`Are you sure you want to remove provider ${name} from SQLite database?`)) return;
-
-      try {
-        const res = await fetch(`/api/admin/providers/${docId}/delete`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          }
-        });
-        const result = await res.json();
-        if (res.ok && result.success) {
-          const row = btn.closest('tr');
-          if (row) row.remove();
-          const kpi = document.getElementById('kpiTotalDoctors');
-          if (kpi) kpi.textContent = Math.max(0, parseInt(kpi.textContent, 10) - 1);
-          showToast(`Provider ${name} removed from database.`, 'success');
-        } else {
-          showToast(result.message || 'Error deleting provider.', 'warning');
-        }
-      } catch (err) {
-        showToast('Connection error removing provider.', 'error');
-      }
-    });
-  });
-
-  // Edit provider fee
-  document.querySelectorAll('.btn-edit-provider').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const docId = btn.getAttribute('data-id');
-      const name = btn.getAttribute('data-name');
-      const currentFee = btn.getAttribute('data-fee') || '600';
-      const newFee = prompt(`Update consultation fee (₹) for Dr. ${name}:`, currentFee);
-      if (newFee === null || newFee.trim() === '') return;
-
-      try {
-        const res = await fetch(`/api/admin/providers/${docId}/update`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          },
-          body: JSON.stringify({ consultation_fee: parseInt(newFee, 10) })
-        });
-        const result = await res.json();
-        if (res.ok && result.success) {
-          btn.setAttribute('data-fee', newFee);
-          const row = btn.closest('tr');
-          if (row) {
-            const feeCell = row.children[3];
-            if (feeCell) feeCell.innerHTML = `<span class="fw-semibold text-primary">₹${newFee}</span>`;
-          }
-          showToast(`Consultation fee for Dr. ${name} updated to ₹${newFee} in SQLite database.`, 'success');
-        } else {
-          showToast(result.message || 'Error updating fee.', 'warning');
-        }
-      } catch (err) {
-        showToast('Connection error updating fee.', 'error');
-      }
-    });
-  });
-
-  // Approve / Reject appointment requests
-  document.querySelectorAll('.btn-approve-request').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const aptId = btn.getAttribute('data-apt-id');
-      try {
-        const res = await fetch(`/api/admin/appointments/${aptId}/status`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          },
-          body: JSON.stringify({ status: 'Confirmed' })
-        });
-        const result = await res.json();
-        if (res.ok && result.success) {
-          const tr = btn.closest('tr');
-          if (tr) {
-            tr.querySelector('td:last-child').innerHTML = '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle"></i> Confirmed</span>';
-          }
-          showToast('Appointment request confirmed in database!', 'success');
-        } else {
-          showToast(result.message || 'Error approving appointment.', 'warning');
-        }
-      } catch (err) {
-        showToast('Connection error.', 'error');
-      }
-    });
-  });
-
-  document.querySelectorAll('.btn-reject-request').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const aptId = btn.getAttribute('data-apt-id');
-      try {
-        const res = await fetch(`/api/admin/appointments/${aptId}/status`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          },
-          body: JSON.stringify({ status: 'Cancelled' })
-        });
-        const result = await res.json();
-        if (res.ok && result.success) {
-          const tr = btn.closest('tr');
-          if (tr) {
-            tr.querySelector('td:last-child').innerHTML = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-x-circle"></i> Cancelled</span>';
-          }
-          showToast('Appointment request declined in database.', 'warning');
-        } else {
-          showToast(result.message || 'Error declining appointment.', 'warning');
-        }
-      } catch (err) {
-        showToast('Connection error.', 'error');
-      }
-    });
-  });
-
-  // Add new provider submission
-  const newProvForm = document.getElementById('newProviderForm');
-  const addModalEl = document.getElementById('addNewProviderModal');
-  const addModal = addModalEl ? bootstrap.Modal.getInstance(addModalEl) || new bootstrap.Modal(addModalEl) : null;
-
-  if (newProvForm) {
-    newProvForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!newProvForm.checkValidity()) {
-        newProvForm.classList.add('was-validated');
-        return;
-      }
-
-      const name = document.getElementById('newDocName').value;
-      const spec = document.getElementById('newDocSpecialty').value;
-      const qual = document.getElementById('newDocQual').value;
-      const exp = document.getElementById('newDocExp').value;
-      const clinic = document.getElementById('newDocClinic').value;
-      const city = document.getElementById('newDocCity').value;
-      const fee = document.getElementById('newDocFee').value || '600';
-      const isVerified = document.getElementById('newDocStatus').value === 'true';
-
-      const payload = {
-        name: name,
-        specialty: spec,
-        qualifications: qual,
-        experience_years: exp,
-        clinic_name: clinic,
-        city: city,
-        consultation_fee: fee,
-        verification_status: isVerified
-      };
-
-      try {
-        const response = await fetch('/api/admin/providers/add', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : ''
-          },
-          body: JSON.stringify(payload)
-        });
-        const result = await response.json();
-
-        if (response.ok && result.success) {
-          // Insert new row into admin table
-          const tbody = document.querySelector('#adminProvidersTable tbody');
-          if (tbody) {
-            const tr = document.createElement('tr');
-            tr.className = 'admin-provider-row';
-            tr.setAttribute('data-name', name.toLowerCase());
-            tr.setAttribute('data-specialty', spec.toLowerCase());
-            tr.innerHTML = `
-              <td>
-                <div class="d-flex align-items-center gap-2">
-                  <img src="/static/images/doctor-placeholder.svg" alt="" class="rounded-circle" style="width: 38px; height: 38px; object-fit: cover;">
-                  <div>
-                    <div class="fw-bold text-dark">${name}</div>
-                    <span class="badge bg-info-subtle text-primary border" style="font-size:0.7rem;">Saved in SQLite</span>
-                  </div>
-                </div>
-              </td>
-              <td>
-                <span class="badge-specialty">${spec}</span>
-                <div class="text-muted" style="font-size: 0.78rem;">${clinic}</div>
-              </td>
-              <td><div class="text-dark fw-medium" style="font-size: 0.82rem;">${city}</div></td>
-              <td><span class="fw-semibold text-primary">₹${fee}</span></td>
-              <td>
-                <button type="button" class="provider-toggle-btn ${isVerified ? 'btn-verified' : 'btn-pending'}" data-doc-id="${result.doctor.id}">
-                  <i class="bi ${isVerified ? 'bi-patch-check-fill' : 'bi-clock'}"></i> ${isVerified ? 'Verified' : 'Pending'}
-                </button>
-              </td>
-              <td class="text-end">
-                <span class="text-success" style="font-size:0.8rem;"><i class="bi bi-check2-circle"></i> Active</span>
-              </td>
-            `;
-            tbody.prepend(tr);
-          }
-
-          // Update KPI counter
-          const kpi = document.getElementById('kpiTotalDoctors');
-          if (kpi) {
-            kpi.textContent = parseInt(kpi.textContent, 10) + 1;
-          }
-
-          if (addModal) addModal.hide();
-          newProvForm.reset();
-          newProvForm.classList.remove('was-validated');
-
-          showToast(`Dr. ${name} successfully added and saved to SQLite database!`, 'success', 5000);
-        } else {
-          showToast(result.message || 'Failed to save provider.', 'warning');
-        }
-      } catch (err) {
-        showToast('Error communicating with server.', 'error');
-      }
-    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Payment refund recorded successfully.');
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error processing refund.');
+    }
+  } catch (err) {
+    console.error(err);
   }
-});
+}
 </script>
 {% endblock %}

@@ -6,7 +6,8 @@ Connects directly to SQLite Doctor provider database.
 
 import re
 import math
-from models import Doctor, calculate_haversine_distance, SILIGURI_DEFAULT_COORDS
+import difflib
+from models import Doctor, calculate_haversine_distance, SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES
 
 # -----------------------------------------------------------------------------
 # 1. Emergency Red-Flag Lexicon (Acute symptoms requiring emergency response)
@@ -474,4 +475,391 @@ def find_matching_lab_tests(user_msg: str, limit: int = 2):
         tests = LabTest.query.filter_by(is_active=True).limit(limit).all()
 
     return [t.to_dict() for t in tests[:limit]]
+
+# -----------------------------------------------------------------------------
+# 6. Unified Healthcare Multi-Intent Parser & Typo Tolerance (MediNear AI 4.0)
+# -----------------------------------------------------------------------------
+INTENT_ORDER_TRACKING = "ORDER_TRACKING"
+INTENT_PHARMACY_STOCK = "PHARMACY_STOCK"
+INTENT_LAB_BOOKING = "LAB_BOOKING"
+INTENT_HOSPITAL_SEARCH = "HOSPITAL_SEARCH"
+INTENT_DOCTOR_APPOINTMENT = "DOCTOR_APPOINTMENT"
+INTENT_EMERGENCY = "EMERGENCY"
+INTENT_GENERAL_TRIAGE = "GENERAL_TRIAGE"
+
+def extract_siliguri_locality(query_text: str):
+    """
+    Extracts or fuzzy-matches Siliguri localities mentioned in query (e.g. Matigara, Sevoke Road).
+    """
+    if not query_text:
+        return None
+    q = query_text.lower()
+    locality_names = [loc["name"] for loc in SILIGURI_LOCALITIES]
+    for loc_name in locality_names:
+        if loc_name.lower() in q:
+            return loc_name
+    words = re.split(r'\W+', query_text)
+    for w in words:
+        if len(w) >= 4:
+            matches = difflib.get_close_matches(w.title(), locality_names, n=1, cutoff=0.75)
+            if matches:
+                return matches[0]
+    return None
+
+def detect_user_intent(user_msg: str):
+    """
+    Classifies user healthcare intent across:
+    - Emergency
+    - Order tracking
+    - Pharmacy medicine stock
+    - Lab test booking
+    - Hospital search
+    - Doctor appointment
+    - General symptom triage
+    """
+    msg = (user_msg or "").strip().lower()
+
+    # 1. Emergency Check
+    for trig in EMERGENCY_TRIGGERS:
+        if trig in msg:
+            return INTENT_EMERGENCY
+
+    # 2. Order Tracking Check
+    order_patterns = [
+        "where is my order", "order status", "track order", "track my order",
+        "kahan hai mera order", "mera order", "order kahan pahuncha", "order track",
+        "delivery status", "rider kahan hai", "parcel status", "mn-ord-", "order details",
+        "tracking", "where is order"
+    ]
+    if any(pat in msg for pat in order_patterns) or re.search(r'mn-ord-\d+', msg):
+        return INTENT_ORDER_TRACKING
+
+    # 3. Pharmacy Stock Check
+    pharmacy_patterns = [
+        "pharmacies with", "in stock", "stock", "pharmacy near", "chemist near",
+        "dawa kahan milegi", "dawa available", "medicine available", "medical store",
+        "ye dawa", "paracetamol pharmacy", "show pharmacies", "pharmacy mein",
+        "medicine in stock", "medicines in stock"
+    ]
+    if any(pat in msg for pat in pharmacy_patterns) and not any(w in msg for w in ["doctor", "appointment", "clinic"]):
+        return INTENT_PHARMACY_STOCK
+
+    # 4. Diagnostic Lab Test Check
+    lab_patterns = [
+        "blood test", "lab test", "book a test", "book test", "cbc test", "sugar test",
+        "thyroid test", "lipid profile", "kft test", "lft test", "urine test",
+        "pathology", "diagnostic", "sample collection", "home collection test",
+        "blood test near me", "test karwana hai", "book a blood test"
+    ]
+    if any(pat in msg for pat in lab_patterns):
+        return INTENT_LAB_BOOKING
+
+    # 5. Hospital Check
+    hospital_patterns = [
+        "hospital", "icu bed", "emergency room", "trauma center", "hospital near me",
+        "hospital chahiye", "admit", "nursing home", "nbmch"
+    ]
+    if any(pat in msg for pat in hospital_patterns) and not any(w in msg for w in ["doctor", "specialist"]):
+        return INTENT_HOSPITAL_SEARCH
+
+    # 6. Doctor Appointment Check
+    doctor_patterns = [
+        "doctor", "dr.", "appointment", "clinic", "specialist", "dermatologist",
+        "cardiologist", "pediatrician", "orthopedic", "gynecologist", "dentist",
+        "doctor chahiye", "doc", "physician", "consultation", "dikhana hai", "chahiye"
+    ]
+    if any(pat in msg for pat in doctor_patterns):
+        return INTENT_DOCTOR_APPOINTMENT
+
+    return INTENT_GENERAL_TRIAGE
+
+def process_unified_healthcare_query(user_msg: str, lang: str = "en", user_id: int = None, user_lat=None, user_lng=None, locality: str = "Siliguri"):
+    """
+    Unified AI Healthcare Super App Engine (MediNear AI 4.0):
+    Directs user query based on intent classification:
+    - Emergency red flag: immediate guidance to call 108/112 + NBMCH trauma contacts.
+    - Order tracking: identifies user's live order or specific order number.
+    - Pharmacy stock: identifies pharmacies stocking requested medicine.
+    - Lab booking: returns matching diagnostic test & Siliguri accredited labs.
+    - Hospital search: returns 24/7 hospitals and emergency contact numbers.
+    - Doctor appointment / Symptom triage: matches specialty, locates doctors, suggests OTC relief.
+    """
+    from models import (
+        Doctor, Hospital, Pharmacy, Product, PharmacyInventory,
+        LabTest, Laboratory, Order
+    )
+
+    clean_msg = (user_msg or "").strip()
+    intent = detect_user_intent(clean_msg)
+    detected_locality = extract_siliguri_locality(clean_msg) or locality
+
+    # 1. EMERGENCY
+    if intent == INTENT_EMERGENCY:
+        emergency_text = (
+            "জরুরি সতর্কতা: তীব্র বুকে ব্যথা, শ্বাসকষ্ট বা অচেতন হয়ে পড়া গুরুতর জরুরি অবস্থার লক্ষণ হতে পারে। অবিলম্বে নর্থ বেঙ্গল মেডিকেল কলেজ (NBMCH) ট্রমা সেন্টারে যোগাযোগ করুন অথবা ১০৮ নম্বরে কল করুন।"
+            if lang == "bn" else
+            "चेतावनी: सीने में तेज दर्द, सांस लेने में गंभीर तकलीफ या बेहोशी आपातकालीन चिकित्सा स्थिति का संकेत हो सकती है। तुरंत NBMCH या निकटतम अस्पताल जाएं (एम्बुलेंस: 108 / 112)।"
+            if lang == "hi" else
+            "CRITICAL MEDICAL ADVISORY: Acute chest pain, shortness of breath, sudden weakness, or profuse bleeding can indicate a life-threatening emergency. Call Ambulance 108 or proceed immediately to North Bengal Medical College Trauma Center Siliguri."
+        )
+        hospitals = Hospital.query.filter_by(emergency_24x7=True).limit(3).all()
+        return {
+            "intent": INTENT_EMERGENCY,
+            "is_emergency": True,
+            "reply_text": emergency_text,
+            "response": emergency_text,
+            "locality": detected_locality,
+            "emergency_numbers": [
+                {"label": "Ambulance Emergency", "number": "108"},
+                {"label": "National Emergency", "number": "112"},
+                {"label": "NBMCH Siliguri Trauma Care", "number": "+91 353 258 5478"}
+            ],
+            "hospitals": [h.to_dict(user_lat, user_lng) for h in hospitals],
+            "doctor": None,
+            "recommended_doctors": [],
+            "medicines": [],
+            "lab_tests": [],
+            "follow_up_questions": [
+                "Are you with the patient right now?",
+                "Has an ambulance been contacted at 108?"
+            ],
+            "disclaimer": "Emergency guidance only. Do not delay professional emergency intervention."
+        }
+
+    # 2. ORDER TRACKING
+    if intent == INTENT_ORDER_TRACKING:
+        # Check for specific order number in message
+        ord_match = re.search(r'(MN-ORD-\d+(?:-\d+)?)', clean_msg, re.IGNORECASE)
+        found_order = None
+        if ord_match:
+            found_order = Order.query.filter_by(order_number=ord_match.group(1).upper()).first()
+        elif user_id:
+            found_order = Order.query.filter_by(user_id=user_id).order_by(Order.created_at.desc()).first()
+
+        if found_order:
+            status_desc = found_order.status.replace('_', ' ')
+            delivery_info = f"Destination: {found_order.delivery_locality}, Siliguri. "
+            if found_order.delivery_assignment:
+                delivery_info += f"Rider: {found_order.delivery_assignment.rider_name} ({found_order.delivery_assignment.status.replace('_', ' ')}). "
+            
+            if lang == "hi":
+                reply = f"आपका ऑर्डर {found_order.order_number} वर्तमान में '{status_desc}' स्थिति में है। {delivery_info}अनुमानित समय: {found_order.estimated_delivery_time}।"
+            elif lang == "bn":
+                reply = f"আপনার অর্ডার {found_order.order_number} বর্তমানে '{status_desc}' অবস্থায় রয়েছে। {delivery_info}আনুমানিক সময়: {found_order.estimated_delivery_time}।"
+            else:
+                reply = f"Your order {found_order.order_number} is currently '{status_desc}'. {delivery_info}Estimated delivery: {found_order.estimated_delivery_time}."
+
+            return {
+                "intent": INTENT_ORDER_TRACKING,
+                "is_emergency": False,
+                "reply_text": reply,
+                "order": found_order.to_dict(),
+                "track_url": f"/order/{found_order.order_number}",
+                "doctor": None,
+                "medicines": [],
+                "lab_tests": [],
+                "follow_up_questions": [
+                    "Would you like to contact the delivery rider?",
+                    "Do you need to view your itemized receipt?"
+                ],
+                "disclaimer": "Live order status updated directly from participating Siliguri pharmacies."
+            }
+        else:
+            if lang == "hi":
+                reply = "ऑर्डर ट्रैक करने के लिए कृपया अपना ऑर्डर नंबर (जैसे MN-ORD-2026-1001) साझा करें या अपने मरीज खाते में लॉग इन करें।"
+            elif lang == "bn":
+                reply = "অর্ডার ট্র্যাক করতে দয়া করে আপনার অর্ডার নম্বর (যেমন MN-ORD-2026-1001) প্রদান করুন অথবা আপনার একাউন্টে লগ ইন করুন।"
+            else:
+                reply = "To track your order, please provide your order reference number (e.g. MN-ORD-2026-1001) or sign in to your MediNear account."
+
+            return {
+                "intent": INTENT_ORDER_TRACKING,
+                "is_emergency": False,
+                "reply_text": reply,
+                "order": None,
+                "track_url": "/orders",
+                "doctor": None,
+                "medicines": [],
+                "lab_tests": [],
+                "follow_up_questions": ["Where can I find my order number?"],
+                "disclaimer": "Order tracking available for verified orders placed in Siliguri."
+            }
+
+    # 3. PHARMACY STOCK SEARCH
+    if intent == INTENT_PHARMACY_STOCK:
+        # Extract medicine query
+        words = [w for w in re.split(r'\W+', clean_msg) if len(w) > 3 and w.lower() not in ["show", "pharmacies", "pharmacy", "stock", "with", "this", "medicine", "near", "siliguri", "kahan", "milegi"]]
+        matched_prods = []
+        for w in words:
+            prods = Product.query.filter(
+                (Product.name.ilike(f"%{w}%")) | (Product.generic_name.ilike(f"%{w}%"))
+            ).all()
+            if prods:
+                matched_prods.extend(prods)
+                break
+
+        if not matched_prods:
+            matched_prods = Product.query.filter_by(is_active=True).limit(2).all()
+
+        stock_pharmacies = []
+        if matched_prods:
+            p_ids = [p.id for p in matched_prods]
+            inv_records = PharmacyInventory.query.filter(
+                PharmacyInventory.product_id.in_(p_ids),
+                PharmacyInventory.stock_quantity > PharmacyInventory.reserved_quantity,
+                PharmacyInventory.is_available == True
+            ).limit(4).all()
+
+            for inv in inv_records:
+                if inv.pharmacy and inv.pharmacy.is_active:
+                    stock_pharmacies.append({
+                        "pharmacy_name": inv.pharmacy.name,
+                        "locality": inv.pharmacy.locality,
+                        "address": inv.pharmacy.address,
+                        "product_name": inv.product.name,
+                        "available_units": inv.available_stock,
+                        "unit_price": inv.unit_price,
+                        "contact": inv.pharmacy.contact,
+                        "is_24x7": inv.pharmacy.is_24x7
+                    })
+
+        med_names = ", ".join([p.name for p in matched_prods[:2]])
+        if stock_pharmacies:
+            ph_summary = "; ".join([f"{sp['pharmacy_name']} in {sp['locality']} ({sp['available_units']} in stock @ ₹{sp['unit_price']})" for sp in stock_pharmacies[:2]])
+            if lang == "hi":
+                reply = f"{med_names} निम्नलिखित सिलीगुड़ी फार्मेसियों में उपलब्ध है: {ph_summary}।"
+            elif lang == "bn":
+                reply = f"{med_names} নিম্নলিখিত শিলিগুড়ি ফার্মেসিতে স্টকে রয়েছে: {ph_summary}।"
+            else:
+                reply = f"{med_names} is in stock at verified Siliguri pharmacies: {ph_summary}."
+        else:
+            reply = f"Currently checking real-time inventory for {med_names} across Sevoke Road and Central Siliguri partner pharmacies."
+
+        return {
+            "intent": INTENT_PHARMACY_STOCK,
+            "is_emergency": False,
+            "reply_text": reply,
+            "medicines": [p.to_dict() for p in matched_prods[:3]],
+            "pharmacies_stock": stock_pharmacies,
+            "doctor": None,
+            "lab_tests": [],
+            "follow_up_questions": [
+                "Would you like to add this medicine to your cart for 45-minute delivery?",
+                "Do you have a valid doctor's prescription if required?"
+            ],
+            "disclaimer": "Real-time stock verified with licensed participating pharmacies in Siliguri."
+        }
+
+    # 4. DIAGNOSTIC LAB TEST BOOKING
+    if intent == INTENT_LAB_BOOKING:
+        tests = find_matching_lab_tests(clean_msg, limit=3)
+        labs = Laboratory.query.all()
+        test_names = ", ".join([t["test_name"] for t in tests[:2]]) if tests else "Diagnostic Blood Tests"
+        
+        if lang == "hi":
+            reply = f"सिलीगुड़ी में {test_names} के लिए होम सैंपल कलेक्शन उपलब्ध है। NABL प्रमाणित प्रयोगशालाओं से 24 घंटे में रिपोर्ट उपलब्ध होगी।"
+        elif lang == "bn":
+            reply = f"শিলিগুড়িতে {test_names}-এর জন্য হোম স্যাম্পল কালেকশন উপলব্ধ। NABL অনুমোদিত ল্যাব থেকে ২৪ ঘণ্টার মধ্যে রিপোর্ট পাওয়া যাবে।"
+        else:
+            reply = f"Home sample collection is available in Siliguri for {test_names}. NABL accredited lab reports delivered within 24-48 hours."
+
+        return {
+            "intent": INTENT_LAB_BOOKING,
+            "is_emergency": False,
+            "reply_text": reply,
+            "lab_tests": tests,
+            "laboratories": [l.to_dict(user_lat, user_lng) for l in labs[:2]],
+            "doctor": None,
+            "medicines": [],
+            "follow_up_questions": [
+                "Would you prefer doorstep sample collection or a clinic walk-in?",
+                "Do you require 10-12 hours of fasting prior to this test?"
+            ],
+            "disclaimer": "Diagnostic test booking service. Please consult your physician for test interpretation."
+        }
+
+    # 5. HOSPITAL SEARCH
+    if intent == INTENT_HOSPITAL_SEARCH:
+        hospitals = Hospital.query.filter_by(verification_status=True).all()
+        if user_lat and user_lng:
+            hospitals.sort(key=lambda h: calculate_haversine_distance(user_lat, user_lng, h.latitude, h.longitude) or 999.0)
+
+        hosp_names = ", ".join([h.name for h in hospitals[:2]])
+        reply = f"Verified hospitals and trauma centers in Siliguri: {hosp_names}. 24x7 Emergency helpline: 108."
+
+        return {
+            "intent": INTENT_HOSPITAL_SEARCH,
+            "is_emergency": False,
+            "reply_text": reply,
+            "hospitals": [h.to_dict(user_lat, user_lng) for h in hospitals[:4]],
+            "doctor": None,
+            "medicines": [],
+            "lab_tests": [],
+            "follow_up_questions": [
+                "Do you need immediate emergency ambulance assistance?",
+                "Are you looking for specific ICU bed availability?"
+            ],
+            "disclaimer": "Emergency & general hospital directory for Siliguri."
+        }
+
+    # 6. DOCTOR APPOINTMENT & GENERAL SYMPTOM TRIAGE
+    triage = analyze_symptoms(clean_msg, lang=lang)
+    matched_specialty = triage["matched_specialty"]
+    matched_keyword = triage["matched_db_keyword"]
+
+    # Filter doctors by specialty and locality if locality detected
+    doc_query = Doctor.query.filter(
+        Doctor.specialty.ilike(f"%{matched_keyword}%"),
+        Doctor.verification_status == True
+    )
+    if detected_locality and detected_locality != "Siliguri":
+        loc_docs = doc_query.filter(Doctor.locality.ilike(f"%{detected_locality}%")).all()
+        matching_docs = loc_docs if loc_docs else doc_query.all()
+    else:
+        matching_docs = doc_query.all()
+
+    if not matching_docs:
+        matching_docs = Doctor.query.filter_by(verification_status=True).limit(2).all()
+
+    sorted_docs = []
+    for doc in matching_docs[:2]:
+        calc_dist = calculate_haversine_distance(user_lat, user_lng, doc.latitude, doc.longitude)
+        d_dict = doc.to_dict(user_lat, user_lng)
+        d_dict["distance_km"] = calc_dist if calc_dist is not None else doc.distance_km
+        sorted_docs.append(d_dict)
+
+    rec_doc = sorted_docs[0] if sorted_docs else None
+    matched_prods = find_matching_products(clean_msg, limit=2)
+    matched_tests = find_matching_lab_tests(clean_msg, limit=2)
+
+    doc_str = f" Recommended provider: {rec_doc['name']} at {rec_doc['clinic_name']}, {rec_doc['locality']}." if rec_doc else ""
+
+    if lang == "bn":
+        reply = f"আপনার প্রশ্নের ভিত্তিতে {matched_specialty}-এর সাথে পরামর্শ করার পরামর্শ দেওয়া হচ্ছে।{doc_str}"
+    elif lang == "hi":
+        reply = f"आपके लक्षणों के आधार पर {matched_specialty} से परामर्श करने की सलाह दी जाती है।{doc_str}"
+    else:
+        reply = f"Based on your query, consulting a certified {matched_specialty} in Siliguri is recommended.{doc_str}"
+
+    return {
+        "intent": INTENT_DOCTOR_APPOINTMENT,
+        "is_emergency": False,
+        "reply_text": reply,
+        "response": reply,
+        "recommended_specialty": matched_specialty,
+        "specialty_reason": triage["matched_reason"],
+        "confidence_score": triage.get("confidence_score", 0.8),
+        "doctor": rec_doc,
+        "doctors": sorted_docs,
+        "recommended_doctors": sorted_docs,
+        "medicines": matched_prods,
+        "lab_tests": matched_tests,
+        "locality": detected_locality,
+        "follow_up_questions": [
+            f"How many days have you experienced these symptoms?",
+            f"Would you like to book a confirmed slot with {rec_doc['name'] if rec_doc else 'a specialist'}?"
+        ],
+        "disclaimer": "MediNear AI provides navigation and directory discovery only. It does not provide medical diagnoses or prescribe medications."
+    }
+
 

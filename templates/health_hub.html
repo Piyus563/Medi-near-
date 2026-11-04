@@ -1,0 +1,1225 @@
+{% extends 'base.html' %}
+
+{% block title %}My Health Hub — AI-Powered Healthcare Ecosystem | MediNear AI{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/health_hub.css') }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="health-hub-wrapper py-4">
+  <div class="container">
+    <!-- Header Banner -->
+    <div class="hub-header-card">
+      <div class="row align-items-center">
+        <div class="col-lg-8 d-flex align-items-center gap-3">
+          <div class="hub-avatar-box">
+            {{ (current_user.name if current_user else 'Arun Kumar')[:2].upper() }}
+          </div>
+          <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span class="badge bg-white bg-opacity-25 text-white rounded-pill px-2 py-1" style="font-size: 0.75rem;">
+                <i class="bi bi-shield-check"></i> Verified Health Hub Profile
+              </span>
+              {% if health_profile and health_profile.blood_group and health_profile.blood_group != 'Not Specified' %}
+                <span class="badge bg-danger rounded-pill px-2 py-1" style="font-size: 0.75rem;">
+                  Blood Group: {{ health_profile.blood_group }}
+                </span>
+              {% endif %}
+            </div>
+            <h1 class="h3 fw-bold mb-1 text-white">My Health Hub — {{ current_user.name if current_user else 'Arun Kumar' }}</h1>
+            <p class="text-white-50 mb-0" style="font-size: 0.88rem;">
+              MediNear ID: <strong>MED-{{ current_user.id if current_user else '982410' }}</strong> &bull;
+              Emergency Contact: <strong>{{ health_profile.emergency_contact_phone if (health_profile and health_profile.emergency_contact_phone) else current_user.emergency_contact }}</strong>
+            </p>
+          </div>
+        </div>
+        <div class="col-lg-4 text-lg-end mt-3 mt-lg-0 d-flex justify-content-lg-end gap-2 flex-wrap">
+          <button type="button" class="btn btn-light fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#editProfileModal">
+            <i class="bi bi-person-gear text-primary"></i> Edit Health Profile
+          </button>
+          <a href="{{ url_for('doctors') }}" class="btn btn-outline-light shadow-sm">
+            <i class="bi bi-search"></i> Find Doctor
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top KPI Cards -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-3 col-sm-6">
+        <div class="hub-kpi-card">
+          <div class="hub-kpi-icon hub-icon-blue">
+            <i class="bi bi-robot"></i>
+          </div>
+          <div>
+            <div class="hub-kpi-val">{{ health_profile.bmi if (health_profile and health_profile.bmi) else '23.5' }}</div>
+            <div class="hub-kpi-label">BMI ({{ health_profile.bmi_category if (health_profile and health_profile.bmi_category) else 'Normal' }})</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-sm-6">
+        <div class="hub-kpi-card">
+          <div class="hub-kpi-icon hub-icon-teal">
+            <i class="bi bi-file-earmark-medical"></i>
+          </div>
+          <div>
+            <div class="hub-kpi-val">{{ reports|length }}</div>
+            <div class="hub-kpi-label">Diagnostic Reports</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-sm-6">
+        <div class="hub-kpi-card">
+          <div class="hub-kpi-icon hub-icon-amber">
+            <i class="bi bi-capsule"></i>
+          </div>
+          <div>
+            <div class="hub-kpi-val">{{ active_schedules|length }}</div>
+            <div class="hub-kpi-label">Active Medicines</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3 col-sm-6">
+        <div class="hub-kpi-card">
+          <div class="hub-kpi-icon hub-icon-rose">
+            <i class="bi bi-camera-video"></i>
+          </div>
+          <div>
+            <div class="hub-kpi-val">{{ consultations|length }}</div>
+            <div class="hub-kpi-label">Video Consultations</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs: 6 Items -->
+    <ul class="nav hub-nav-tabs" id="hubTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active" id="companion-tab" data-bs-toggle="pill" data-bs-target="#tabCompanion" type="button" role="tab" data-tab="companion">
+          <i class="bi bi-robot text-primary"></i> 1. My Health AI
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="reports-tab" data-bs-toggle="pill" data-bs-target="#tabReports" type="button" role="tab" data-tab="reports">
+          <i class="bi bi-file-earmark-medical text-info"></i> 2. Medical Reports
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="family-tab" data-bs-toggle="pill" data-bs-target="#tabFamily" type="button" role="tab" data-tab="family">
+          <i class="bi bi-people text-success"></i> 3. Family Health
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="reminders-tab" data-bs-toggle="pill" data-bs-target="#tabReminders" type="button" role="tab" data-tab="reminders">
+          <i class="bi bi-alarm text-warning"></i> 4. Medicine Tracker
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="consultations-tab" data-bs-toggle="pill" data-bs-target="#tabConsultations" type="button" role="tab" data-tab="consultations">
+          <i class="bi bi-camera-video text-danger"></i> 5. Video Consultation
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" id="history-tab" data-bs-toggle="pill" data-bs-target="#tabHistory" type="button" role="tab" data-tab="history">
+          <i class="bi bi-clock-history text-secondary"></i> 6. Health History
+        </button>
+      </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content" id="hubTabsContent">
+
+      <!-- =================================================================== -->
+      <!-- TAB 1: MY HEALTH AI COMPANION                                       -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade show active" id="tabCompanion" role="tabpanel">
+        <div class="row g-4">
+          <!-- Left: Clinical Profile Context Summary -->
+          <div class="col-lg-4">
+            <div class="hub-content-card h-100">
+              <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="fw-bold mb-0 text-dark">
+                  <i class="bi bi-person-lines-fill text-primary me-2"></i> Health Profile Context
+                </h5>
+                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editProfileModal">
+                  <i class="bi bi-pencil"></i>
+                </button>
+              </div>
+
+              <div class="mb-3">
+                <div class="text-muted" style="font-size: 0.78rem;">PATIENT DETAILS</div>
+                <div class="fw-semibold text-dark">
+                  {{ current_user.name }} &bull; {{ health_profile.age if health_profile and health_profile.age else '34' }} Yrs &bull; {{ health_profile.gender if health_profile else 'Male' }}
+                </div>
+              </div>
+
+              <!-- Allergies -->
+              <div class="mb-3">
+                <div class="text-muted mb-1" style="font-size: 0.78rem;">DOCUMENTED ALLERGIES</div>
+                {% if health_profile and health_profile.allergies_list %}
+                  <div class="d-flex flex-wrap gap-1">
+                    {% for alg in health_profile.allergies_list %}
+                      <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                        <i class="bi bi-exclamation-triangle"></i> {{ alg }}
+                      </span>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <span class="text-muted" style="font-size: 0.85rem;">No known drug/food allergies recorded.</span>
+                {% endif %}
+              </div>
+
+              <!-- Chronic Conditions -->
+              <div class="mb-3">
+                <div class="text-muted mb-1" style="font-size: 0.78rem;">CHRONIC CONDITIONS</div>
+                {% if health_profile and health_profile.chronic_conditions_list %}
+                  <div class="d-flex flex-wrap gap-1">
+                    {% for cond in health_profile.chronic_conditions_list %}
+                      <span class="badge bg-warning-subtle text-dark border border-warning-subtle">
+                        <i class="bi bi-heart-pulse"></i> {{ cond }}
+                      </span>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <span class="text-muted" style="font-size: 0.85rem;">None recorded.</span>
+                {% endif %}
+              </div>
+
+              <!-- Current Medications -->
+              <div class="mb-3">
+                <div class="text-muted mb-1" style="font-size: 0.78rem;">CURRENT MEDICATIONS</div>
+                {% if active_schedules %}
+                  <ul class="list-unstyled mb-0" style="font-size: 0.85rem;">
+                    {% for s in active_schedules %}
+                      <li class="mb-1"><i class="bi bi-capsule text-primary me-1"></i> <strong>{{ s.medicine_name }}</strong> ({{ s.dosage }})</li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <span class="text-muted" style="font-size: 0.85rem;">No active medications scheduled.</span>
+                {% endif %}
+              </div>
+
+              <!-- Emergency Hotline -->
+              <div class="p-3 bg-danger bg-opacity-10 border border-danger rounded-3 mt-4">
+                <div class="d-flex align-items-center gap-2 text-danger fw-bold mb-1" style="font-size: 0.85rem;">
+                  <i class="bi bi-telephone-plus-fill"></i> Emergency Triage Hotline
+                </div>
+                <p class="mb-0 text-muted" style="font-size: 0.78rem;">
+                  If experiencing acute chest pain, severe breathlessness, or stroke signs, dial <strong>108</strong> (Ambulance) / <strong>112</strong> immediately.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Interactive AI Healthcare Assistant -->
+          <div class="col-lg-8">
+            <div class="hub-content-card">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+                <div>
+                  <h5 class="fw-bold mb-0 text-dark">
+                    <i class="bi bi-robot text-primary me-2"></i> MediNear AI Personal Healthcare Companion
+                  </h5>
+                  <div class="text-muted" style="font-size: 0.82rem;">
+                    Context-aware guidance based on your verified medical records &bull; Safe &bull; Educational
+                  </div>
+                </div>
+
+                <div class="d-flex align-items-center gap-2">
+                  <!-- Language Toggle -->
+                  <div class="btn-group btn-group-sm" id="companionLangGroup" role="group">
+                    <button type="button" class="btn btn-primary active btn-lang" data-lang="en">EN</button>
+                    <button type="button" class="btn btn-outline-secondary btn-lang" data-lang="hi">हिन्दी</button>
+                    <button type="button" class="btn btn-outline-secondary btn-lang" data-lang="bn">বাংলা</button>
+                  </div>
+
+                  <!-- Optional Family Member Context -->
+                  {% if family_members %}
+                    <select class="form-select form-select-sm" id="companionFamilySelect" style="width: auto;">
+                      <option value="">Context: Self ({{ current_user.name }})</option>
+                      {% for fam in family_members %}
+                        <option value="{{ fam.id }}">Context: {{ fam.name }} ({{ fam.relationship }})</option>
+                      {% endfor %}
+                    </select>
+                  {% endif %}
+                </div>
+              </div>
+
+              <!-- Chat Message Window -->
+              <div class="companion-chat-box mb-3">
+                <div class="companion-messages" id="companionMessages">
+                  <!-- Welcome Bubble -->
+                  <div class="chat-bubble ai">
+                    <p class="mb-1 fw-bold text-dark">Hello {{ current_user.name }}, I am your MediNear AI Health Companion.</p>
+                    <p class="mb-2 text-secondary">
+                      I have authorized access to your health profile, allergies, active medicines, and diagnostic lab reports.
+                      You can ask me questions about symptom guidance, report explanations, or doctor recommendations.
+                    </p>
+                    <div class="text-muted" style="font-size: 0.72rem;">
+                      <i class="bi bi-shield-lock me-1"></i> All interactions are confidential and protected by role-based encryption.
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Prompt Chips -->
+              <div class="d-flex flex-wrap gap-1 mb-3">
+                <span class="text-muted me-1 align-self-center" style="font-size: 0.78rem;">Suggested:</span>
+                <button type="button" class="btn btn-sm btn-light border rounded-pill prompt-chip-hub" data-prompt="Explain my recent blood test report and cholesterol level">
+                  <i class="bi bi-file-earmark-medical text-primary"></i> Explain My Recent Lab Report
+                </button>
+                <button type="button" class="btn btn-sm btn-light border rounded-pill prompt-chip-hub" data-prompt="I have headache and mild fever, recommend a general physician">
+                  <i class="bi bi-thermometer-half text-warning"></i> Fever Guidance &amp; Doctor
+                </button>
+                <button type="button" class="btn btn-sm btn-light border rounded-pill prompt-chip-hub" data-prompt="What precautions should I take for my blood pressure and medication?">
+                  <i class="bi bi-heart-pulse text-danger"></i> Blood Pressure Precautions
+                </button>
+              </div>
+
+              <!-- Input Form -->
+              <form id="companionChatForm">
+                <div class="input-group">
+                  <input type="text" class="form-control" id="companionUserInput" placeholder="Type your health question, symptoms, or inquiry..." autocomplete="off" required>
+                  <button class="btn btn-primary px-4 fw-semibold" type="submit" id="btnSendCompanionChat">
+                    <i class="bi bi-send-fill me-1"></i> Ask AI
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- TAB 2: MEDICAL REPORT ANALYZER                                      -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade" id="tabReports" role="tabpanel">
+        <div class="hub-content-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+            <div>
+              <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-file-earmark-medical text-info me-2"></i> AI Medical Report Analyzer
+              </h5>
+              <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                Upload PDF or image lab reports for automated extraction via PyMuPDF and Tesseract OCR, reference range analysis, and terminology simplification.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#uploadReportModal">
+              <i class="bi bi-cloud-arrow-up-fill me-1"></i> Upload New Report
+            </button>
+          </div>
+
+          <!-- Reports Overview Table -->
+          {% if reports %}
+            <div class="table-responsive border rounded-3 mb-4">
+              <table class="table table-hover align-middle mb-0" style="font-size: 0.88rem;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Report Title</th>
+                    <th>Patient / Member</th>
+                    <th>Report Date</th>
+                    <th>Laboratory</th>
+                    <th>Tests Evaluated</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for rep in reports %}
+                    <tr>
+                      <td>
+                        <div class="fw-semibold text-dark">{{ rep.report_title }}</div>
+                        <div class="text-muted" style="font-size: 0.74rem;">
+                          <i class="bi bi-file-earmark-pdf text-danger"></i> {{ rep.file_name }} ({{ (rep.file_size_bytes / 1024)|round(1) }} KB)
+                        </div>
+                      </td>
+                      <td>
+                        <span class="badge bg-light text-dark border">
+                          {{ rep.target_patient_name }}
+                        </span>
+                      </td>
+                      <td>{{ rep.report_date.strftime('%b %d, %Y') if rep.report_date else 'N/A' }}</td>
+                      <td>{{ rep.laboratory_name }}</td>
+                      <td>
+                        <strong>{{ rep.total_tests_count }}</strong> parameters
+                        {% if rep.abnormal_count > 0 %}
+                          <span class="badge bg-danger-subtle text-danger ms-1">{{ rep.abnormal_count }} flagged</span>
+                        {% else %}
+                          <span class="badge bg-success-subtle text-success ms-1">All normal</span>
+                        {% endif %}
+                      </td>
+                      <td>
+                        <span class="status-pill {{ 'normal' if rep.abnormal_count == 0 else 'high' }}">
+                          {{ 'NORMAL' if rep.abnormal_count == 0 else 'OUT OF RANGE' }}
+                        </span>
+                      </td>
+                      <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-primary btn-view-report-detail" data-report-id="{{ rep.id }}">
+                          <i class="bi bi-eye"></i> View Analysis
+                        </button>
+                        <a href="{{ url_for('view_report_file', report_id=rep.id) }}" target="_blank" class="btn btn-sm btn-outline-secondary" title="Original File">
+                          <i class="bi bi-download"></i>
+                        </a>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Historical Biomarker Trends Chart -->
+            <div class="card p-3 border rounded-3 bg-light">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                  <h6 class="fw-bold mb-0 text-dark">
+                    <i class="bi bi-graph-up text-primary me-1"></i> Historical Biomarker Comparison Over Time
+                  </h6>
+                  <small class="text-muted">Track how critical diagnostic markers evolve across sequential laboratory visits.</small>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <label for="trendBiomarkerSelect" class="form-label mb-0 text-muted" style="font-size: 0.8rem;">Select Marker:</label>
+                  <select class="form-select form-select-sm" id="trendBiomarkerSelect" style="width: auto;">
+                    <option value="Hemoglobin">Hemoglobin (Hb)</option>
+                    <option value="Fasting Blood Glucose">Fasting Blood Glucose</option>
+                    <option value="Total Cholesterol" selected>Total Cholesterol</option>
+                    <option value="Serum Creatinine">Serum Creatinine</option>
+                    <option value="White Blood Cell Count">White Blood Cells (WBC)</option>
+                    <option value="Platelet Count">Platelet Count</option>
+                  </select>
+                </div>
+              </div>
+              <div style="height: 280px;">
+                <canvas id="reportTrendCanvas"></canvas>
+              </div>
+            </div>
+
+          {% else %}
+            <div class="text-center py-5">
+              <div class="hub-kpi-icon hub-icon-teal mx-auto mb-3" style="width: 64px; height: 64px; font-size: 2rem;">
+                <i class="bi bi-file-earmark-arrow-up"></i>
+              </div>
+              <h5 class="fw-bold text-dark">No Medical Reports Uploaded Yet</h5>
+              <p class="text-muted max-w-500 mx-auto" style="font-size: 0.88rem;">
+                Upload your blood test, lipid profile, or thyroid PDF reports to obtain instant AI explanations and track your health markers over time.
+              </p>
+              <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#uploadReportModal">
+                <i class="bi bi-cloud-arrow-up-fill me-1"></i> Upload Your First Report
+              </button>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- TAB 3: FAMILY HEALTH MANAGEMENT                                     -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade" id="tabFamily" role="tabpanel">
+        <div class="hub-content-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+            <div>
+              <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-people text-success me-2"></i> Family Health Management
+              </h5>
+              <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                Manage healthcare profiles, prescriptions, medical reports, and appointments for your parents, children, and spouse under one secure primary account.
+              </p>
+            </div>
+            <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addFamilyMemberModal">
+              <i class="bi bi-person-plus-fill me-1"></i> Add Family Member
+            </button>
+          </div>
+
+          {% if family_members %}
+            <div class="row g-3">
+              {% for fam in family_members %}
+                <div class="col-lg-6 col-12">
+                  <div class="card h-100 border rounded-3 p-3 shadow-sm position-relative">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                      <div class="d-flex align-items-center gap-2">
+                        <div class="hub-avatar-box" style="width: 44px; height: 44px; font-size: 1.1rem; background: #e0f2fe; color: #0284c7;">
+                          {{ fam.name[:2].upper() }}
+                        </div>
+                        <div>
+                          <h6 class="fw-bold text-dark mb-0">{{ fam.name }}</h6>
+                          <div class="text-muted" style="font-size: 0.78rem;">
+                            {{ fam.relationship }} &bull; {{ fam.age if fam.age else 'N/A' }} Yrs &bull; {{ fam.gender }}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="dropdown">
+                        <button class="btn btn-sm btn-light border-0" type="button" data-bs-toggle="dropdown">
+                          <i class="bi bi-three-dots-vertical"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                          <li>
+                            <button class="dropdown-item text-danger btn-delete-family-member" data-member-id="{{ fam.id }}" data-member-name="{{ fam.name }}">
+                              <i class="bi bi-trash3 me-1"></i> Remove Member
+                            </button>
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <!-- Medical Details -->
+                    <div class="p-2 bg-light rounded-3 mb-2" style="font-size: 0.82rem;">
+                      <div class="row g-1">
+                        <div class="col-6"><strong>Blood:</strong> {{ fam.blood_group }}</div>
+                        <div class="col-6"><strong>Phone:</strong> {{ fam.emergency_phone or 'Not Provided' }}</div>
+                        <div class="col-12 mt-1">
+                          <strong>Allergies:</strong>
+                          {% if fam.allergies_list %}
+                            {% for a in fam.allergies_list %}
+                              <span class="badge bg-danger-subtle text-danger">{{ a }}</span>
+                            {% endfor %}
+                          {% else %}
+                            <span class="text-muted">None</span>
+                          {% endif %}
+                        </div>
+                        <div class="col-12 mt-1">
+                          <strong>Conditions:</strong>
+                          {% if fam.chronic_conditions_list %}
+                            {% for c in fam.chronic_conditions_list %}
+                              <span class="badge bg-warning-subtle text-dark">{{ c }}</span>
+                            {% endfor %}
+                          {% else %}
+                            <span class="text-muted">None recorded</span>
+                          {% endif %}
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Access Permissions & Consent Switches -->
+                    <div class="border-top pt-2 mt-auto">
+                      <div class="text-muted mb-2 fw-semibold" style="font-size: 0.74rem;">AUTHORIZED GUARDIAN PERMISSIONS</div>
+                      {% set perm = fam.permissions[0] if fam.permissions else None %}
+                      <div class="d-flex flex-wrap gap-3" style="font-size: 0.78rem;">
+                        <div class="form-check form-switch mb-0">
+                          <input class="form-check-input family-perm-switch" type="checkbox" data-member-id="{{ fam.id }}" data-perm="can_view_records" id="permView_{{ fam.id }}" {{ 'checked' if (perm and perm.can_view_records) else 'checked' }}>
+                          <label class="form-check-label" for="permView_{{ fam.id }}">View Records</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                          <input class="form-check-input family-perm-switch" type="checkbox" data-member-id="{{ fam.id }}" data-perm="can_upload_reports" id="permUpload_{{ fam.id }}" {{ 'checked' if (perm and perm.can_upload_reports) else 'checked' }}>
+                          <label class="form-check-label" for="permUpload_{{ fam.id }}">Upload Reports</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                          <input class="form-check-input family-perm-switch" type="checkbox" data-member-id="{{ fam.id }}" data-perm="can_book_appointments" id="permBook_{{ fam.id }}" {{ 'checked' if (perm and perm.can_book_appointments) else 'checked' }}>
+                          <label class="form-check-label" for="permBook_{{ fam.id }}">Book Visits</label>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                          <input class="form-check-input family-perm-switch" type="checkbox" data-member-id="{{ fam.id }}" data-perm="can_manage_medicines" id="permMeds_{{ fam.id }}" {{ 'checked' if (perm and perm.can_manage_medicines) else 'checked' }}>
+                          <label class="form-check-label" for="permMeds_{{ fam.id }}">Medicines</label>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Quick Action Buttons -->
+                    <div class="d-flex gap-2 mt-3 pt-2 border-top">
+                      <a href="{{ url_for('health_hub_view', tab='consultations') }}&family_member_id={{ fam.id }}" class="btn btn-sm btn-outline-primary flex-grow-1" style="font-size: 0.78rem;">
+                        <i class="bi bi-camera-video me-1"></i> Book Video Visit
+                      </a>
+                      <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" data-bs-toggle="modal" data-bs-target="#uploadReportModal" style="font-size: 0.78rem;">
+                        <i class="bi bi-file-earmark-plus me-1"></i> Upload Report
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="text-center py-5">
+              <div class="hub-kpi-icon hub-icon-teal mx-auto mb-3" style="width: 64px; height: 64px; font-size: 2rem;">
+                <i class="bi bi-people"></i>
+              </div>
+              <h5 class="fw-bold text-dark">No Family Members Added</h5>
+              <p class="text-muted max-w-500 mx-auto" style="font-size: 0.88rem;">
+                Add your family members to manage their prescriptions, schedule medicine reminders, upload reports, and book appointments from a single unified portal.
+              </p>
+              <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addFamilyMemberModal">
+                <i class="bi bi-person-plus-fill me-1"></i> Add Your First Family Member
+              </button>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- TAB 4: SMART MEDICINE REMINDER & TRACKER                           -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade" id="tabReminders" role="tabpanel">
+        <div class="hub-content-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+            <div>
+              <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-alarm text-warning me-2"></i> Smart Medicine Reminder &amp; Adherence Tracker
+              </h5>
+              <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                Track daily morning, afternoon, and night doses. Background scheduler alerts you when medicines are due and prevents missed doses.
+              </p>
+            </div>
+            <button type="button" class="btn btn-warning text-dark fw-semibold" data-bs-toggle="modal" data-bs-target="#addScheduleModal">
+              <i class="bi bi-plus-circle-fill me-1"></i> Add Medicine Schedule
+            </button>
+          </div>
+
+          <!-- Today's Daily Schedule -->
+          <div class="mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h6 class="fw-bold text-dark mb-0">
+                <i class="bi bi-calendar-check text-primary me-1"></i> Today's Dose Schedule ({{ today_date.strftime('%A, %b %d') }})
+              </h6>
+              {% set total_doses = today_doses|length %}
+              {% set taken_doses = today_doses | selectattr('status', 'equalto', 'TAKEN') | list | length %}
+              {% set adherence_pct = (taken_doses / total_doses * 100)|round(0) if total_doses > 0 else 100 %}
+              <div class="text-muted" style="font-size: 0.82rem;">
+                Adherence: <strong>{{ adherence_pct|int }}%</strong> ({{ taken_doses }}/{{ total_doses }} completed)
+              </div>
+            </div>
+
+            <div class="progress mb-3" style="height: 6px;">
+              <div class="progress-bar bg-success" role="progressbar" style="width: {{ adherence_pct }}%"></div>
+            </div>
+
+            {% if today_doses %}
+              <div class="row g-3">
+                {% for d in today_doses %}
+                  <div class="col-md-4 col-sm-6">
+                    <div class="dose-slot-card {{ 'taken' if d.status == 'TAKEN' else ('missed' if d.status == 'MISSED' else '') }}" id="doseCard-{{ d.id }}">
+                      <div>
+                        <div class="d-flex align-items-center gap-1 mb-1">
+                          <span class="badge bg-primary-subtle text-primary text-uppercase" style="font-size: 0.7rem;">
+                            {{ d.time_of_day }} &bull; {{ d.scheduled_time }}
+                          </span>
+                          <span class="dose-status-badge">
+                            {% if d.status == 'TAKEN' %}
+                              <span class="badge bg-success"><i class="bi bi-check2-circle"></i> Taken</span>
+                            {% elif d.status == 'SKIPPED' %}
+                              <span class="badge bg-secondary">Skipped</span>
+                            {% elif d.status == 'MISSED' %}
+                              <span class="badge bg-danger">Missed</span>
+                            {% else %}
+                              <span class="badge bg-warning text-dark">Pending</span>
+                            {% endif %}
+                          </span>
+                        </div>
+                        <h6 class="fw-bold mb-0 text-dark">{{ d.schedule.medicine_name }}</h6>
+                        <small class="text-muted d-block">{{ d.schedule.dosage }} &bull; {{ d.schedule.target_patient_name }}</small>
+                      </div>
+
+                      {% if d.status == 'PENDING' %}
+                        <div class="d-flex gap-1">
+                          <button type="button" class="btn btn-sm btn-success btn-dose-action" data-dose-id="{{ d.id }}" data-action="TAKEN" title="Mark as Taken">
+                            <i class="bi bi-check2"></i>
+                          </button>
+                          <button type="button" class="btn btn-sm btn-outline-secondary btn-dose-action" data-dose-id="{{ d.id }}" data-action="SKIPPED" title="Skip">
+                            <i class="bi bi-x"></i>
+                          </button>
+                        </div>
+                      {% elif d.status == 'TAKEN' %}
+                        <span class="text-success fw-bold" style="font-size: 0.78rem;">
+                          <i class="bi bi-check-all fs-5"></i>
+                        </span>
+                      {% endif %}
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <div class="p-4 bg-light rounded-3 text-center text-muted" style="font-size: 0.88rem;">
+                No medication doses scheduled for today. Add a new schedule below.
+              </div>
+            {% endif %}
+          </div>
+
+          <!-- Active Medicine Schedules Table -->
+          <div class="pt-3 border-top">
+            <h6 class="fw-bold text-dark mb-3">
+              <i class="bi bi-collection text-primary me-1"></i> All Active Medication Schedules
+            </h6>
+            {% if active_schedules %}
+              <div class="table-responsive border rounded-3">
+                <table class="table table-hover align-middle mb-0" style="font-size: 0.86rem;">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Medicine Name</th>
+                      <th>Patient</th>
+                      <th>Dosage &amp; Instructions</th>
+                      <th>Daily Timing Slots</th>
+                      <th>Pills Remaining</th>
+                      <th>Refill Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for s in active_schedules %}
+                      <tr>
+                        <td>
+                          <strong class="text-dark">{{ s.medicine_name }}</strong>
+                          {% if s.prescription_id %}
+                            <span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size: 0.68rem;">Rx Verified</span>
+                          {% endif %}
+                        </td>
+                        <td>{{ s.target_patient_name }}</td>
+                        <td>
+                          <div>{{ s.dosage }}</div>
+                          <small class="text-muted">{{ s.instructions }}</small>
+                        </td>
+                        <td>
+                          <div class="d-flex gap-1">
+                            {% if s.schedule_morning %}<span class="badge bg-light text-dark border">Morning ({{ s.morning_time }})</span>{% endif %}
+                            {% if s.schedule_afternoon %}<span class="badge bg-light text-dark border">Afternoon ({{ s.afternoon_time }})</span>{% endif %}
+                            {% if s.schedule_night %}<span class="badge bg-light text-dark border">Night ({{ s.night_time }})</span>{% endif %}
+                          </div>
+                        </td>
+                        <td>
+                          <strong>{{ s.remaining_quantity }}</strong> / {{ s.total_quantity }} units
+                        </td>
+                        <td>
+                          {% if s.is_refill_needed %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                              <i class="bi bi-exclamation-circle-fill"></i> Refill Due
+                            </span>
+                          {% else %}
+                            <span class="badge bg-success-subtle text-success">Adequate Stock</span>
+                          {% endif %}
+                        </td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <p class="text-muted">No active medication schedules recorded.</p>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- TAB 5: VIDEO CONSULTATION                                           -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade" id="tabConsultations" role="tabpanel">
+        <div class="hub-content-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+            <div>
+              <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-camera-video text-danger me-2"></i> Online Doctor Video Consultation
+              </h5>
+              <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                Connect face-to-face with verified Siliguri medical specialists over secure, encrypted WebRTC audio and video. Receive instant digital prescriptions.
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#bookVideoModal">
+              <i class="bi bi-calendar-plus me-1"></i> Book New Video Visit
+            </button>
+          </div>
+
+          {% if consultations %}
+            <div class="row g-3">
+              {% for c in consultations %}
+                <div class="col-md-6 col-12">
+                  <div class="card p-3 border rounded-3 shadow-sm h-100">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                      <div class="d-flex align-items-center gap-2">
+                        <img src="{{ c.doctor.avatar if c.doctor else '/static/images/doctor-placeholder.svg' }}" alt="Doctor" class="rounded-circle border" style="width: 44px; height: 44px; object-fit: cover;">
+                        <div>
+                          <h6 class="fw-bold text-dark mb-0">{{ c.doctor.name if c.doctor else 'Doctor' }}</h6>
+                          <div class="text-muted" style="font-size: 0.78rem;">
+                            {{ c.doctor.specialty if c.doctor else 'Specialist' }} &bull; {{ c.doctor.clinic_name if c.doctor else 'Siliguri Clinic' }}
+                          </div>
+                        </div>
+                      </div>
+                      <span class="badge {{ 'bg-success' if c.status == 'COMPLETED' else ('bg-danger' if c.status == 'IN_PROGRESS' else 'bg-primary') }}">
+                        {{ c.status }}
+                      </span>
+                    </div>
+
+                    <div class="p-2 bg-light rounded-3 mb-2" style="font-size: 0.82rem;">
+                      <div class="row g-1">
+                        <div class="col-6"><strong>Patient:</strong> {{ c.patient_display_name }}</div>
+                        <div class="col-6"><strong>Fee:</strong> ₹{{ c.doctor.consultation_fee if c.doctor else '500' }}</div>
+                        <div class="col-12 mt-1"><strong>Scheduled:</strong> {{ c.scheduled_time.strftime('%b %d, %Y at %I:%M %p') if c.scheduled_time else 'Today' }}</div>
+                        {% if c.consultation_notes %}
+                          <div class="col-12 mt-1 text-secondary"><strong>Notes:</strong> {{ c.consultation_notes }}</div>
+                        {% endif %}
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top">
+                      <div class="text-muted" style="font-size: 0.74rem;">
+                        Room Token: <code>{{ c.room_id }}</code>
+                      </div>
+                      {% if c.status != 'COMPLETED' %}
+                        <a href="{{ url_for('video_room_view', room_id=c.room_id) }}" class="btn btn-sm btn-danger fw-bold">
+                          <i class="bi bi-camera-video-fill me-1"></i> Join Video Room
+                        </a>
+                      {% else %}
+                        <span class="badge bg-secondary">Session Concluded</span>
+                      {% endif %}
+                    </div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="text-center py-5">
+              <div class="hub-kpi-icon hub-icon-rose mx-auto mb-3" style="width: 64px; height: 64px; font-size: 2rem;">
+                <i class="bi bi-camera-video"></i>
+              </div>
+              <h5 class="fw-bold text-dark">No Video Consultations Scheduled</h5>
+              <p class="text-muted max-w-500 mx-auto" style="font-size: 0.88rem;">
+                Consult verified Siliguri physicians, cardiologists, and pediatricians online without traveling. Fast appointment booking with encrypted real-time video.
+              </p>
+              <button type="button" class="btn btn-danger fw-semibold" data-bs-toggle="modal" data-bs-target="#bookVideoModal">
+                <i class="bi bi-calendar-plus me-1"></i> Book Video Consultation
+              </button>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- =================================================================== -->
+      <!-- TAB 6: COMPREHENSIVE HEALTH HISTORY TIMELINE                        -->
+      <!-- =================================================================== -->
+      <div class="tab-pane fade" id="tabHistory" role="tabpanel">
+        <div class="hub-content-card">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+            <div>
+              <h5 class="fw-bold mb-0 text-dark">
+                <i class="bi bi-clock-history text-secondary me-2"></i> Comprehensive Patient Health History
+              </h5>
+              <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                Chronological unified record of medical visits, lab diagnostic panels, prescriptions, and medication adherence.
+              </p>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="window.print()">
+              <i class="bi bi-printer me-1"></i> Print Complete History
+            </button>
+          </div>
+
+          <div class="timeline-stem pt-2" id="healthHistoryTimeline">
+            <div class="text-center py-4 text-muted">
+              <div class="spinner-border text-primary spinner-border-sm me-2"></div>
+              Loading patient timeline records...
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ======================================================================= -->
+<!-- MODALS                                                                  -->
+<!-- ======================================================================= -->
+
+<!-- 1. Edit Profile Modal -->
+<div class="modal fade" id="editProfileModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title fw-bold"><i class="bi bi-person-gear me-1"></i> Edit Patient Health Profile</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="editHealthProfileForm">
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Date of Birth</label>
+              <input type="date" class="form-control" name="date_of_birth" value="{{ health_profile.date_of_birth.isoformat() if (health_profile and health_profile.date_of_birth) else '1992-06-15' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Gender</label>
+              <select class="form-select" name="gender">
+                <option value="Male" {{ 'selected' if (health_profile and health_profile.gender == 'Male') else '' }}>Male</option>
+                <option value="Female" {{ 'selected' if (health_profile and health_profile.gender == 'Female') else '' }}>Female</option>
+                <option value="Other" {{ 'selected' if (health_profile and health_profile.gender == 'Other') else '' }}>Other</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Blood Group</label>
+              <select class="form-select" name="blood_group">
+                {% for bg in ['A+ (Positive)', 'A- (Negative)', 'B+ (Positive)', 'B- (Negative)', 'O+ (Positive)', 'O- (Negative)', 'AB+ (Positive)', 'AB- (Negative)'] %}
+                  <option value="{{ bg }}" {{ 'selected' if (health_profile and health_profile.blood_group == bg) else '' }}>{{ bg }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Height (cm)</label>
+              <input type="number" step="0.1" class="form-control" name="height_cm" value="{{ health_profile.height_cm if (health_profile and health_profile.height_cm) else 175 }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Weight (kg)</label>
+              <input type="number" step="0.1" class="form-control" name="weight_kg" value="{{ health_profile.weight_kg if (health_profile and health_profile.weight_kg) else 72 }}">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Allergies (comma-separated)</label>
+              <input type="text" class="form-control" name="allergies" value="{{ health_profile.allergies_list|join(', ') if (health_profile and health_profile.allergies_list) else 'Penicillin, Dust Mites' }}" placeholder="e.g. Penicillin, Peanuts, Sulfa">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Chronic Conditions (comma-separated)</label>
+              <input type="text" class="form-control" name="chronic_conditions" value="{{ health_profile.chronic_conditions_list|join(', ') if (health_profile and health_profile.chronic_conditions_list) else 'Mild Hypertension' }}" placeholder="e.g. Hypertension, Type 2 Diabetes, Asthma">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Past Surgeries / Major Procedures</label>
+              <input type="text" class="form-control" name="past_surgeries" value="{{ health_profile.past_surgeries if health_profile else 'Appendectomy (2018)' }}" placeholder="e.g. Appendectomy, Knee Arthroscopy">
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Emergency Contact Name</label>
+              <input type="text" class="form-control" name="emergency_contact_name" value="{{ health_profile.emergency_contact_name if health_profile else 'Suman Kumar' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Emergency Phone</label>
+              <input type="text" class="form-control" name="emergency_contact_phone" value="{{ health_profile.emergency_contact_phone if health_profile else '+91 98320 11000' }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Relationship</label>
+              <input type="text" class="form-control" name="emergency_contact_relation" value="{{ health_profile.emergency_contact_relation if health_profile else 'Brother' }}">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- 2. Upload Report Modal -->
+<div class="modal fade" id="uploadReportModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cloud-arrow-up-fill me-1"></i> Upload Medical Laboratory Report</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="uploadReportForm" enctype="multipart/form-data">
+        <div class="modal-body p-4">
+          <div class="mb-3">
+            <label class="form-label fw-semibold">Select Medical Report Document (PDF, JPG, PNG)</label>
+            <input type="file" class="form-control" id="reportFileInput" name="report_file" accept=".pdf,.png,.jpg,.jpeg" required>
+            <div class="form-text">PyMuPDF extracts tabular parameters from digital PDFs; Tesseract OCR analyzes scanned printouts. Max 10MB.</div>
+          </div>
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Report Title</label>
+              <input type="text" class="form-control" name="report_title" placeholder="e.g. Complete Blood Count (CBC) &amp; Lipid Profile" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Report Category</label>
+              <select class="form-select" name="report_type">
+                <option value="Blood Test" selected>Blood Test (CBC, Glycemic, ESR)</option>
+                <option value="Lipid Profile">Lipid Profile &amp; Cholesterol</option>
+                <option value="Thyroid Profile">Thyroid Profile (TSH, T3, T4)</option>
+                <option value="Renal Function">Renal / Kidney Function (KFT/RFT)</option>
+                <option value="Liver Function">Liver Function (LFT)</option>
+                <option value="Urine Routine">Urine Routine &amp; Microscopy</option>
+                <option value="Radiology &amp; Imaging">Radiology / X-Ray / Ultrasound</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Laboratory / Diagnostic Center</label>
+              <input type="text" class="form-control" name="laboratory_name" placeholder="e.g. NBMCH Pathology Lab, Siliguri" value="NBMCH Pathology Lab, Siliguri">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Report Date</label>
+              <input type="date" class="form-control" name="report_date" value="{{ today_date.isoformat() }}">
+            </div>
+
+            {% if family_members %}
+              <div class="col-12">
+                <label class="form-label fw-semibold">Associate with Patient Record</label>
+                <select class="form-select" name="family_member_id">
+                  <option value="">Self ({{ current_user.name }})</option>
+                  {% for fam in family_members %}
+                    <option value="{{ fam.id }}">{{ fam.name }} ({{ fam.relationship }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-bold" id="btnSubmitReportUpload">
+            <i class="bi bi-cloud-arrow-up-fill me-1"></i> Upload &amp; Analyze
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- 3. Report Detail Modal -->
+<div class="modal fade" id="reportDetailModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-dark text-white">
+        <h5 class="modal-title fw-bold" id="reportDetailModalTitle">Diagnostic Report Details</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4" id="reportDetailModalBody">
+        <div class="text-center py-5">
+          <div class="spinner-border text-primary"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. Add Family Member Modal -->
+<div class="modal fade" id="addFamilyMemberModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-success text-white">
+        <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill me-1"></i> Add Family Member</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="addFamilyMemberForm">
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Full Name</label>
+              <input type="text" class="form-control" name="name" placeholder="e.g. Meera Kumar" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Relationship</label>
+              <select class="form-select" name="relationship" required>
+                <option value="Mother">Mother</option>
+                <option value="Father">Father</option>
+                <option value="Spouse">Spouse</option>
+                <option value="Child">Child</option>
+                <option value="Sibling">Sibling</option>
+                <option value="Grandparent">Grandparent</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Gender</label>
+              <select class="form-select" name="gender">
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Date of Birth</label>
+              <input type="date" class="form-control" name="date_of_birth">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Blood Group</label>
+              <select class="form-select" name="blood_group">
+                <option value="Not Specified">Not Specified</option>
+                {% for bg in ['A+ (Positive)', 'A- (Negative)', 'B+ (Positive)', 'B- (Negative)', 'O+ (Positive)', 'O- (Negative)', 'AB+ (Positive)', 'AB- (Negative)'] %}
+                  <option value="{{ bg }}">{{ bg }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Emergency Phone</label>
+              <input type="tel" class="form-control" name="emergency_phone" placeholder="+91 98320 XXXXX">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Allergies (comma-separated)</label>
+              <input type="text" class="form-control" name="allergies" placeholder="e.g. Sulfa, Peanuts">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Chronic Illnesses / Conditions</label>
+              <input type="text" class="form-control" name="chronic_conditions" placeholder="e.g. Type 2 Diabetes, Hypertension">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Medical Notes</label>
+              <textarea class="form-control" name="notes" rows="2" placeholder="Dietary instructions, special care requirements, etc."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-bold">Create Family Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- 5. Add Medicine Schedule Modal -->
+<div class="modal fade" id="addScheduleModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-warning text-dark">
+        <h5 class="modal-title fw-bold"><i class="bi bi-alarm-fill me-1"></i> Add Medication Schedule</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="addMedicineScheduleForm">
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Medicine Name</label>
+              <input type="text" class="form-control" name="medicine_name" placeholder="e.g. Telma 40 Tablet" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Dosage (as prescribed)</label>
+              <input type="text" class="form-control" name="dosage" placeholder="e.g. 1 Tablet (40mg)" value="1 Tablet" required>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Usage Instructions</label>
+              <input type="text" class="form-control" name="instructions" placeholder="e.g. Take after morning breakfast with water" value="Take after meals">
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Start Date</label>
+              <input type="date" class="form-control" name="start_date" value="{{ today_date.isoformat() }}" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">End Date (optional)</label>
+              <input type="date" class="form-control" name="end_date">
+            </div>
+
+            <div class="col-12">
+              <label class="form-label fw-semibold d-block">Daily Timing Slots</label>
+              <div class="row g-2">
+                <div class="col-sm-4">
+                  <div class="p-2 border rounded-3 bg-light">
+                    <div class="form-check mb-1">
+                      <input class="form-check-input" type="checkbox" name="schedule_morning" id="chkMorning" checked>
+                      <label class="form-check-label fw-bold" for="chkMorning">Morning</label>
+                    </div>
+                    <input type="time" class="form-control form-control-sm" name="morning_time" value="08:30">
+                  </div>
+                </div>
+                <div class="col-sm-4">
+                  <div class="p-2 border rounded-3 bg-light">
+                    <div class="form-check mb-1">
+                      <input class="form-check-input" type="checkbox" name="schedule_afternoon" id="chkAfternoon">
+                      <label class="form-check-label fw-bold" for="chkAfternoon">Afternoon</label>
+                    </div>
+                    <input type="time" class="form-control form-control-sm" name="afternoon_time" value="13:00">
+                  </div>
+                </div>
+                <div class="col-sm-4">
+                  <div class="p-2 border rounded-3 bg-light">
+                    <div class="form-check mb-1">
+                      <input class="form-check-input" type="checkbox" name="schedule_night" id="chkNight" checked>
+                      <label class="form-check-label fw-bold" for="chkNight">Night</label>
+                    </div>
+                    <input type="time" class="form-control form-control-sm" name="night_time" value="20:30">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Total Quantity (pills/units)</label>
+              <input type="number" class="form-control" name="total_quantity" value="30">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Refill Alert Threshold (pills left)</label>
+              <input type="number" class="form-control" name="refill_threshold" value="5">
+            </div>
+
+            {% if family_members %}
+              <div class="col-12">
+                <label class="form-label fw-semibold">Schedule For</label>
+                <select class="form-select" name="family_member_id">
+                  <option value="">Self ({{ current_user.name }})</option>
+                  {% for fam in family_members %}
+                    <option value="{{ fam.id }}">{{ fam.name }} ({{ fam.relationship }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-warning text-dark fw-bold">Save Schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- 6. Book Video Consultation Modal -->
+<div class="modal fade" id="bookVideoModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-danger text-white">
+        <h5 class="modal-title fw-bold"><i class="bi bi-camera-video me-1"></i> Book Online Video Consultation</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form id="bookVideoConsultationForm">
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label fw-semibold">Select Healthcare Provider</label>
+              <select class="form-select" name="doctor_id" required>
+                {% for doc in doctors %}
+                  <option value="{{ doc.id }}">
+                    {{ doc.name }} — {{ doc.specialty }} ({{ doc.clinic_name }}, Fee: ₹{{ doc.consultation_fee }})
+                  </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Consultation Date</label>
+              <input type="date" class="form-control" name="appointment_date" value="{{ today_date.isoformat() }}" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Time Slot</label>
+              <select class="form-select" name="time_slot" required>
+                <option value="10:00 AM">10:00 AM</option>
+                <option value="11:30 AM">11:30 AM</option>
+                <option value="02:00 PM">02:00 PM</option>
+                <option value="04:30 PM">04:30 PM</option>
+                <option value="06:00 PM" selected>06:00 PM</option>
+                <option value="07:30 PM">07:30 PM</option>
+              </select>
+            </div>
+
+            {% if family_members %}
+              <div class="col-12">
+                <label class="form-label fw-semibold">Consultation For</label>
+                <select class="form-select" name="family_member_id">
+                  <option value="">Self ({{ current_user.name }})</option>
+                  {% for fam in family_members %}
+                    <option value="{{ fam.id }}">{{ fam.name }} ({{ fam.relationship }})</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endif %}
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Primary Symptoms &amp; Reason for Visit</label>
+              <textarea class="form-control" name="symptoms" rows="3" placeholder="Describe symptoms or reasons for online consultation..." required></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger fw-bold" id="btnSubmitBookVideo">
+            <i class="bi bi-camera-video me-1"></i> Confirm &amp; Generate Consultation Room
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/health_hub.js') }}"></script>
+{% endblock %}
+

@@ -1,24 +1,29 @@
-# MediNear AI 3.0 — Hyperlocal Healthcare Super App (Siliguri Region)
+# MediNear AI 4.0 — Hyperlocal Healthcare Super App (Siliguri Region)
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Flask 3.0](https://img.shields.io/badge/flask-3.0-green.svg)](https://flask.palletsprojects.com/)
 [![SQLite / PostgreSQL](https://img.shields.io/badge/database-SQLite%20%7C%20PostgreSQL-blueviolet.svg)](https://www.sqlite.org/)
-[![Tests Passing](https://img.shields.io/badge/pytest-25%20passed-brightgreen.svg)](tests/)
+[![Tests Passing](https://img.shields.io/badge/pytest-44%20passed-brightgreen.svg)](tests/)
+[![Render](https://img.shields.io/badge/Deploy%20to-Render-46E3B7.svg)](https://render.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A full-stack, hyper-local healthcare super-app prototype inspired by quick-commerce platforms, custom-tailored for **Siliguri, West Bengal, India**.
+A full-stack, hyper-local healthcare super-app inspired by quick-commerce platforms, custom-tailored for **Siliguri, West Bengal, India**.
 
 MediNear AI combines:
-1. **Quick-Commerce Medicine Shopping**: Fast medicine catalogue discovery with 30-45 minute express delivery estimation.
-2. **Hyperlocal Pharmacy Discovery**: Proximity-aware search with stock verification across Siliguri.
-3. **Pharmacy Partner & Inventory Engine**: Live stock adjustments, reorder alerts, order packing, and Rx verification.
-4. **Cart, Checkout & Order Processing**: Multi-pharmacy fulfillment grouping, server-side price calculation, and transactional stock reservation.
-5. **Order Fulfilment & Delivery Tracking**: Live order state machine with dispatch routing and customer timeline tracking.
-6. **Doctor & Hospital Discovery**: Specialty filtering, GPS Haversine distance calculations, and slot-conflict prevention.
-7. **Diagnostic Test Booking**: NABL-accredited pathology test catalogue with doorstep home sample collection.
-8. **AI Healthcare Navigation**: Multilingual symptom triage (English, Hindi, Hinglish, Bengali), emergency red flags, and doctor/medicine matching.
-9. **Role-Based Portals**: Customer, Pharmacy Staff, Delivery Operator, and SuperAdmin dashboards.
-10. **Admin Analytics & Governance**: Real-time DB aggregates, actual payment revenue, and provider verification controls.
+1. **Universal Healthcare Search**: Instant cross-vertical search across medicines, verified doctors, diagnostic lab tests, and 24/7 hospitals.
+2. **Quick-Commerce Medicine Shopping**: 30-45 minute express delivery estimation with real database-backed pricing, stock, and prescription gating.
+3. **Hyperlocal Pharmacy Discovery**: Proximity-aware search with stock verification across Siliguri localities (Sevoke Road, Hill Cart Road, Matigara, Pradhan Nagar, etc.).
+4. **Pharmacy Partner & Inventory Engine**: Live stock adjustments, reorder alerts, order packing, and authenticated Rx review.
+5. **Cart, Checkout & Order Processing**: Multi-pharmacy fulfillment grouping, server-side price recalculation, and transactional inventory reservation.
+6. **Order Fulfilment & Delivery Tracking**: Live order state machine with dispatch routing, rider proof-of-delivery (POD), and customer timeline tracking.
+7. **Doctor & Hospital Discovery**: Specialty filtering, GPS Haversine distance calculations, and slot-conflict prevention.
+8. **Healthcare Provider (Doctor) Console**: Clinical consultation management, schedule availability toggle, patient symptom review, and status progression.
+9. **Diagnostic Test Booking**: NABL-accredited pathology test catalogue with doorstep home sample collection.
+10. **Customer Grievance & Support Center**: In-app ticketing system with administrative dispute resolution and audit trail.
+11. **Payment Abstraction & Webhook Engine**: Simulated gateway with duplicate webhook idempotency protection, server-side verification, and refund logging.
+12. **AI Healthcare Navigation 4.0**: Multilingual symptom triage (English, Hindi, Hinglish, Bengali), emergency red flags (108/112 guidance), and doctor/medicine matching.
+13. **Role-Based Portals**: Customer, Pharmacy Staff, Delivery Operator, Healthcare Provider (Doctor), and SuperAdmin dashboards.
+14. **Admin Analytics & Governance**: Real-time DB aggregates, verified payment revenue, user & role RBAC management, and security audit logs.
 
 ---
 
@@ -122,6 +127,7 @@ CART ──► PENDING_VERIFICATION (if Rx required) ──► PLACED ──► 
 | **AI Assistant** | `/ai-assistant` | `templates/ai_assistant.html` | Public |
 | **Patient Portal** | `/dashboard` | `templates/dashboard.html` | Patient / Visitor Demo |
 | **Notifications** | `/notifications` | `templates/notifications.html` | Authenticated Patient |
+| **Doctor Console** | `/provider-dashboard` | `templates/provider_dashboard.html` | Healthcare Provider / Admin |
 | **Pharmacy Console** | `/pharmacy-dashboard` | `templates/pharmacy_dashboard.html` | Pharmacy Staff / Admin |
 | **Delivery Console** | `/delivery-dashboard` | `templates/delivery_dashboard.html` | Delivery Rider / Admin |
 | **Admin Operations** | `/admin` | `templates/admin.html` | SuperAdmin |
@@ -169,6 +175,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser. The applica
 ### Pre-Seeded Demonstration Accounts:
 - **Admin**: `admin@medinear.ai` / `AdminSecret#2026`
 - **Customer Patient**: `patient@example.com` / `password123`
+- **Healthcare Provider (Doctor)**: `doctor@example.com` / `password123`
 - **Pharmacy Staff**: `pharmacy@medinear.ai` / `password123`
 - **Delivery Operator**: `rider@medinear.ai` / `password123`
 
@@ -178,7 +185,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser. The applica
 
 All tests execute against isolated temporary in-memory databases and never modify the local development database.
 
-### Run Full Test Suite (25 Tests)
+### Run Full Test Suite (32 Tests)
 ```powershell
 python -m pytest tests/ -v
 ```
@@ -195,7 +202,43 @@ python -m pytest tests/test_app.py -v
 
 # E-commerce, cart, checkout, state machine, delivery & labs (9 tests)
 python -m pytest tests/test_superapp.py -v
+
+# Universal search, provider console, complaints, idempotency & AI 4.0 (7 tests)
+python -m pytest tests/test_v4_features.py -v
 ```
+
+---
+
+## 🚀 Deploying to Render (render.com)
+
+The repository comes pre-configured with `render.yaml`, `Procfile`, and `.python-version` for **1-click zero-config deployment** on [Render](https://render.com).
+
+### Option A: Automatic Blueprint Deployment (Recommended)
+1. Fork or push this repository to GitHub: `https://github.com/Piyus563/Medi-near-`
+2. Log into [Render Dashboard](https://dashboard.render.com).
+3. Click **New +** &rarr; **Blueprint**.
+4. Select your `Medi-near-` repository.
+5. Render will automatically detect `render.yaml` and configure:
+   - **Environment**: Python 3.12
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `gunicorn --worker-class gthread --threads 8 --timeout 120 --bind 0.0.0.0:$PORT app:app`
+   - **Environment Variables**: Automatic cryptographic `SECRET_KEY` generation.
+6. Click **Apply** &mdash; Render will build and deploy your app live!
+
+### Option B: Manual Web Service Deployment
+1. Click **New +** &rarr; **Web Service**.
+2. Connect your GitHub repository `https://github.com/Piyus563/Medi-near-`.
+3. Set the following fields:
+   - **Runtime**: `Python 3`
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `gunicorn --worker-class gthread --threads 8 --timeout 120 --bind 0.0.0.0:$PORT app:app`
+4. Under **Advanced** &rarr; **Environment Variables**, add:
+   - `PYTHON_VERSION`: `3.12.0`
+   - `SECRET_KEY`: `<your-random-secret-key>`
+   - `FLASK_DEBUG`: `0`
+   - `DATABASE_URL`: *(Optional: connect a free Render PostgreSQL database or leave blank for automatic SQLite storage)*
+   - `GEMINI_API_KEY`: *(Optional: your Google Gemini API key for live LLM responses)*
+5. Click **Create Web Service**.
 
 ---
 

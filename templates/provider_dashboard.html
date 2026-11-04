@@ -1,0 +1,385 @@
+{% extends 'base.html' %}
+
+{% block title %}Doctor Console — Clinical Consultation Manager — MediNear AI{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<style>
+  .provider-hero {
+    background: linear-gradient(135deg, #065F46 0%, #087F8C 100%);
+    color: #FFFFFF;
+    border-radius: var(--radius-lg, 12px);
+    padding: 2rem;
+    margin-bottom: 2rem;
+    box-shadow: 0 10px 25px -5px rgba(6, 95, 70, 0.3);
+  }
+  .provider-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 2rem;
+  }
+  .provider-stat-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--radius-md, 8px);
+    padding: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .stat-icon-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+  }
+  .badge-verified-doc {
+    background: rgba(255,255,255,0.2);
+    color: #FFFFFF;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.8rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 1px solid rgba(255,255,255,0.3);
+  }
+  .consultation-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: var(--radius-md, 8px);
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+    transition: all 0.2s ease;
+  }
+  .consultation-card:hover {
+    box-shadow: 0 8px 20px rgba(0,0,0,0.06);
+    border-color: #CBD5E1;
+  }
+  .status-badge {
+    padding: 0.3rem 0.8rem;
+    border-radius: 9999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+  .status-confirmed { background: #DEF7EC; color: #03543F; }
+  .status-pending { background: #FEF08A; color: #854D0E; }
+  .status-completed { background: #E0E7FF; color: #3730A3; }
+  .status-cancelled { background: #FEE2E2; color: #991B1B; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container" style="max-width: 1200px; margin: 2rem auto; padding: 0 1rem;">
+
+  <!-- Hero Banner -->
+  <div class="provider-hero">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1.5rem;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem;">
+          <h1 style="font-size: 1.85rem; font-weight: 700; margin: 0; color: #FFFFFF;">
+            {{ doctor.name if doctor else 'Dr. Healthcare Specialist' }}
+          </h1>
+          <span class="badge-verified-doc">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            WBMC Verified Specialist
+          </span>
+        </div>
+        <p style="margin: 0 0 0.5rem 0; opacity: 0.9; font-size: 1rem;">
+          {{ doctor.specialization if doctor else 'General Medicine' }} &bull; {{ doctor.experience_years if doctor else 10 }} Years Experience &bull; {{ doctor.hospital.name if doctor and doctor.hospital else 'Siliguri District Hospital' }}
+        </p>
+        <p style="margin: 0; font-size: 0.85rem; opacity: 0.8;">
+          📍 {{ doctor.hospital.address if doctor and doctor.hospital else 'Sevoke Road, Siliguri, West Bengal' }}
+        </p>
+      </div>
+
+      <!-- Quick Controls -->
+      <div style="background: rgba(255,255,255,0.12); padding: 1rem 1.25rem; border-radius: 10px; min-width: 260px; backdrop-filter: blur(4px);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+          <span style="font-size: 0.85rem; font-weight: 600;">Status:</span>
+          <span id="availBadge" style="font-size: 0.85rem; font-weight: 700; color: {{ '#A7F3D0' if doctor and doctor.is_available else '#FCA5A5' }};">
+            {{ 'Online & Accepting' if doctor and doctor.is_available else 'Away' }}
+          </span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
+          <span style="font-size: 0.85rem;">Consultation Fee:</span>
+          <span style="font-size: 1.1rem; font-weight: 700; color: #FFFFFF;" id="currentFee">₹{{ doctor.consultation_fee if doctor else 500 }}</span>
+        </div>
+        <button onclick="openProfileModal()" class="btn btn-sm" style="width: 100%; background: #FFFFFF; color: #065F46; font-weight: 600; border: none; padding: 0.5rem; border-radius: 6px; cursor: pointer;">
+          ⚙️ Edit Clinic Settings
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Metric Overview Cards -->
+  <div class="provider-stat-grid">
+    <div class="provider-stat-card">
+      <div class="stat-icon-box" style="background: #ECFDF5; color: #059669;">
+        🩺
+      </div>
+      <div>
+        <div style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Upcoming Consultations</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #0F172A;">{{ upcoming_count }}</div>
+      </div>
+    </div>
+
+    <div class="provider-stat-card">
+      <div class="stat-icon-box" style="background: #EFF6FF; color: #2563EB;">
+        ✅
+      </div>
+      <div>
+        <div style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Completed Patients</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #0F172A;">{{ completed_count }}</div>
+      </div>
+    </div>
+
+    <div class="provider-stat-card">
+      <div class="stat-icon-box" style="background: #FEF2F2; color: #DC2626;">
+        ⚠️
+      </div>
+      <div>
+        <div style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Cancelled / No Show</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #0F172A;">{{ cancelled_count }}</div>
+      </div>
+    </div>
+
+    <div class="provider-stat-card">
+      <div class="stat-icon-box" style="background: #F8FAFC; color: #475569;">
+        📊
+      </div>
+      <div>
+        <div style="font-size: 0.8rem; color: #64748B; font-weight: 500;">Total Bookings</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #0F172A;">{{ appointments|length }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Patient Consultation Queue -->
+  <div style="background: #FFFFFF; border-radius: var(--radius-lg, 12px); border: 1px solid #E2E8F0; padding: 1.75rem; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+      <div>
+        <h2 style="font-size: 1.35rem; font-weight: 700; margin: 0; color: #0F172A;">
+          Clinical Consultation Queue
+        </h2>
+        <p style="margin: 0.25rem 0 0 0; color: #64748B; font-size: 0.88rem;">
+          Verified patient appointments scheduled across Siliguri & North Bengal
+        </p>
+      </div>
+
+      <div style="display: flex; gap: 0.5rem;">
+        <button onclick="filterApts('all')" class="btn btn-sm btn-outline-secondary apt-filter active" id="filter-all">All ({{ appointments|length }})</button>
+        <button onclick="filterApts('pending')" class="btn btn-sm btn-outline-secondary apt-filter" id="filter-pending">Pending</button>
+        <button onclick="filterApts('confirmed')" class="btn btn-sm btn-outline-secondary apt-filter" id="filter-confirmed">Confirmed</button>
+        <button onclick="filterApts('completed')" class="btn btn-sm btn-outline-secondary apt-filter" id="filter-completed">Completed</button>
+      </div>
+    </div>
+
+    {% if appointments %}
+      <div id="appointmentList">
+        {% for apt in appointments %}
+          <div class="consultation-card apt-item" data-status="{{ apt.status|lower }}">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+              <div>
+                <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.4rem;">
+                  <span style="font-weight: 700; font-size: 1.1rem; color: #0F172A;">
+                    {{ apt.patient_name }}
+                  </span>
+                  {% if apt.status == 'Confirmed' %}
+                    <span class="status-badge status-confirmed">Confirmed</span>
+                  {% elif apt.status == 'Completed' %}
+                    <span class="status-badge status-completed">Completed</span>
+                  {% elif apt.status == 'Cancelled' %}
+                    <span class="status-badge status-cancelled">Cancelled</span>
+                  {% else %}
+                    <span class="status-badge status-pending">Pending Confirmation</span>
+                  {% endif %}
+                </div>
+
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem; color: #64748B; font-size: 0.85rem; margin-bottom: 0.75rem;">
+                  <span>📅 <strong>{{ apt.appointment_date }}</strong></span>
+                  <span>⏰ Slot: <strong>{{ apt.time_slot }}</strong></span>
+                  <span>📞 <strong>{{ apt.patient_phone }}</strong></span>
+                  {% if apt.patient_email %}
+                    <span>✉️ {{ apt.patient_email }}</span>
+                  {% endif %}
+                </div>
+
+                {% if apt.symptoms %}
+                  <div style="background: #F8FAFC; border-left: 3px solid #087F8C; padding: 0.6rem 0.85rem; border-radius: 4px; font-size: 0.85rem; color: #334155; margin-bottom: 0.5rem;">
+                    <strong>Reported Symptoms / Chief Complaint:</strong> {{ apt.symptoms }}
+                  </div>
+                {% endif %}
+
+                {% if apt.notes %}
+                  <div style="font-size: 0.82rem; color: #64748B;">
+                    <strong>Doctor / Clinical Note:</strong> {{ apt.notes }}
+                  </div>
+                {% endif %}
+              </div>
+
+              <!-- Status Action Buttons -->
+              <div style="display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-end;">
+                {% if apt.status in ['Pending', 'Pending Confirmation'] %}
+                  <button onclick="updateAptStatus({{ apt.id }}, 'Confirmed')" class="btn btn-sm btn-primary" style="background: #059669; border-color: #059669; color: white; padding: 0.35rem 0.85rem; font-weight: 600;">
+                    ✓ Confirm Visit
+                  </button>
+                {% endif %}
+
+                {% if apt.status in ['Confirmed', 'Pending', 'Pending Confirmation'] %}
+                  <button onclick="updateAptStatus({{ apt.id }}, 'Completed')" class="btn btn-sm btn-outline-primary" style="padding: 0.35rem 0.85rem;">
+                    🩺 Mark Completed
+                  </button>
+                  <button onclick="cancelAptPrompt({{ apt.id }})" class="btn btn-sm btn-outline-danger" style="padding: 0.35rem 0.85rem;">
+                    ✕ Cancel Visit
+                  </button>
+                {% endif %}
+
+                <span style="font-size: 0.75rem; color: #94A3B8;">ID: #APT-{{ apt.id }}</span>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div style="text-align: center; padding: 3rem 1rem; color: #64748B;">
+        <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">📋</div>
+        <h4 style="font-weight: 600; color: #334155;">No Consultations Scheduled</h4>
+        <p style="font-size: 0.9rem;">Patient bookings scheduled via MediNear AI will appear here in real-time.</p>
+      </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- Modal: Doctor Profile Settings -->
+<div id="profileModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); z-index: 1000; align-items: center; justify-content: center;">
+  <div style="background: white; border-radius: 12px; width: 95%; max-width: 480px; padding: 1.75rem; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);">
+    <h3 style="margin-top: 0; font-size: 1.25rem; font-weight: 700; color: #0F172A;">Clinical Availability Settings</h3>
+    <p style="font-size: 0.85rem; color: #64748B; margin-bottom: 1.25rem;">
+      Update your practice availability and consultation fee for patients in Siliguri.
+    </p>
+
+    <div style="margin-bottom: 1rem;">
+      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">Consultation Fee (₹)</label>
+      <input type="number" id="editFee" class="form-control" value="{{ doctor.consultation_fee if doctor else 500 }}" min="0" step="50">
+    </div>
+
+    <div style="margin-bottom: 1rem;">
+      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">Availability Status</label>
+      <select id="editAvailable" class="form-control">
+        <option value="true" {{ 'selected' if doctor and doctor.is_available else '' }}>Accepting Appointments (Online)</option>
+        <option value="false" {{ 'selected' if doctor and not doctor.is_available else '' }}>Temporarily Unavailable (Away)</option>
+      </select>
+    </div>
+
+    <div style="margin-bottom: 1.5rem;">
+      <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem;">Next Available Slot</label>
+      <input type="text" id="editNextSlot" class="form-control" value="{{ doctor.next_available_slot if doctor and doctor.next_available_slot else 'Today, 4:00 PM' }}">
+    </div>
+
+    <div style="display: flex; justify-content: flex-end; gap: 0.75rem;">
+      <button onclick="closeProfileModal()" class="btn btn-light" style="padding: 0.5rem 1rem;">Cancel</button>
+      <button onclick="saveDoctorProfile()" class="btn btn-primary" style="background: #065F46; border-color: #065F46; padding: 0.5rem 1.25rem;">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function filterApts(type) {
+  document.querySelectorAll('.apt-filter').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('filter-' + type);
+  if (btn) btn.classList.add('active');
+
+  const items = document.querySelectorAll('.apt-item');
+  items.forEach(item => {
+    const status = item.getAttribute('data-status');
+    if (type === 'all') {
+      item.style.display = 'block';
+    } else if (type === 'pending' && (status.includes('pending'))) {
+      item.style.display = 'block';
+    } else if (type === 'confirmed' && status === 'confirmed') {
+      item.style.display = 'block';
+    } else if (type === 'completed' && status === 'completed') {
+      item.style.display = 'block';
+    } else {
+      item.style.display = 'none';
+    }
+  });
+}
+
+async function updateAptStatus(aptId, status) {
+  let note = '';
+  if (status === 'Cancelled') {
+    note = prompt('Reason for cancelling consultation (optional):') || 'Doctor unavailable at this slot';
+  }
+
+  try {
+    const res = await fetch(`/api/provider/appointments/${aptId}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: status, note: note })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert(`Appointment #${aptId} updated to ${status}. Patient notified.`);
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error updating appointment status');
+    }
+  } catch (err) {
+    console.error(err);
+    alert('Network error while updating appointment.');
+  }
+}
+
+function cancelAptPrompt(aptId) {
+  if (confirm('Are you sure you want to cancel this consultation?')) {
+    updateAptStatus(aptId, 'Cancelled');
+  }
+}
+
+function openProfileModal() {
+  const m = document.getElementById('profileModal');
+  m.style.display = 'flex';
+}
+
+function closeProfileModal() {
+  const m = document.getElementById('profileModal');
+  m.style.display = 'none';
+}
+
+async function saveDoctorProfile() {
+  const fee = parseFloat(document.getElementById('editFee').value) || 500;
+  const isAvail = document.getElementById('editAvailable').value === 'true';
+  const nextSlot = document.getElementById('editNextSlot').value;
+
+  try {
+    const res = await fetch('/api/provider/profile/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        consultation_fee: fee,
+        is_available: isAvail,
+        next_available_slot: nextSlot
+      })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Clinical profile settings saved successfully.');
+      window.location.reload();
+    } else {
+      alert(data.message || 'Error updating clinical profile');
+    }
+  } catch (err) {
+    console.error(err);
+    alert('Network error while updating clinical profile.');
+  }
+}
+</script>
+{% endblock %}

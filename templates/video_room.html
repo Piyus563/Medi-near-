@@ -1,0 +1,200 @@
+{% extends 'base.html' %}
+
+{% block title %}Video Consultation Room — {{ room_id }} | MediNear AI{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/health_hub.css') }}">
+<style>
+  .video-room-page {
+    background-color: #0b1329;
+    min-height: calc(100vh - 120px);
+    padding: 1.5rem 0 3rem;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="video-room-page text-white">
+  <div class="container-fluid px-lg-5">
+    <!-- Room Top Info Bar -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 bg-dark bg-opacity-50 p-3 rounded-3 border border-secondary border-opacity-25">
+      <div class="d-flex align-items-center gap-3">
+        <a href="{{ url_for('health_hub_view', tab='consultations') }}" class="btn btn-outline-light btn-sm" title="Back to Health Hub">
+          <i class="bi bi-arrow-left"></i> Leave
+        </a>
+        <div>
+          <div class="d-flex align-items-center gap-2">
+            <h1 class="h5 fw-bold mb-0 text-white">{{ session_record.title if session_record else 'Online Medical Video Consultation' }}</h1>
+            <span class="badge bg-primary" id="callStatusBadge">Initializing Connection...</span>
+            <span class="badge bg-danger d-none" id="callTimerBadge">00:00</span>
+          </div>
+          <div class="text-white-50" style="font-size: 0.8rem;">
+            Room ID: <strong>{{ room_id }}</strong> &bull;
+            Doctor: <strong>{{ session_record.doctor.name if session_record and session_record.doctor else 'Medical Specialist' }}</strong> &bull;
+            Patient: <strong>{{ session_record.patient_display_name if session_record else current_user.name }}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        {% if user_role in ['doctor', 'healthcare_provider', 'admin'] %}
+          <button type="button" class="btn btn-success btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#prescriptionModal" id="btnPrescriptionPad">
+            <i class="bi bi-prescription2 me-1"></i> Doctor Prescription Pad
+          </button>
+        {% endif %}
+        <button type="button" class="btn btn-outline-light btn-sm" id="btnToggleChat" title="Toggle In-Call Chat">
+          <i class="bi bi-chat-dots-fill"></i> <span class="d-none d-sm-inline">Chat</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Media Permission Warning Alert (Hidden by default) -->
+    <div id="mediaPermissionWarning" class="alert alert-warning py-2 px-3 mb-3 rounded-3 border-warning d-none">
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+          <i class="bi bi-shield-exclamation text-warning fs-5 me-2"></i>
+          <strong>Camera &amp; Microphone Permission Required:</strong>
+          Please allow camera/mic access in your browser address bar to transmit video/audio.
+          You can continue with audio-only or in-call text chat below.
+        </div>
+        <button type="button" class="btn btn-sm btn-dark" onclick="window.location.reload()">
+          <i class="bi bi-arrow-clockwise"></i> Retry Permissions
+        </button>
+      </div>
+    </div>
+
+    <div class="row g-3">
+      <!-- Main Video Grid -->
+      <div class="col-lg-9 col-12 position-relative">
+        <div class="video-grid-container shadow-lg">
+          <!-- Remote Video Feed (Peer) -->
+          <div class="video-feed-card" id="remoteFeedCard">
+            <video id="remoteVideo" autoplay playsinline></video>
+            <div class="text-center p-4 text-white-50" id="remoteVideoPlaceholder">
+              <div class="spinner-grow text-primary mb-3" style="width: 3rem; height: 3rem;" role="status"></div>
+              <h5 class="text-white fw-bold">Waiting for participant to join...</h5>
+              <p class="mb-0" style="font-size: 0.88rem;">Once connected, the live encrypted audio &amp; video feed will stream here.</p>
+              <div class="badge bg-secondary mt-2">STUN ICE Traversing Enabled</div>
+            </div>
+            <div class="video-label-badge">
+              <i class="bi bi-person-fill me-1"></i>
+              {% if user_role == 'doctor' %}
+                Patient: {{ session_record.patient_display_name if session_record else 'Remote Patient' }}
+              {% else %}
+                Doctor: {{ session_record.doctor.name if session_record and session_record.doctor else 'Healthcare Provider' }}
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Local Video Feed (Self) -->
+          <div class="video-feed-card" id="localFeedCard">
+            <video id="localVideo" autoplay playsinline muted style="transform: scaleX(-1);"></video>
+            <div class="video-label-badge">
+              <i class="bi bi-person-circle me-1"></i> You ({{ current_user.name if current_user else 'Local User' }})
+            </div>
+          </div>
+
+          <!-- Bottom Control Bar -->
+          <div class="video-controls-tray">
+            <button type="button" class="btn-ctrl" id="btnToggleMic" title="Mute / Unmute Microphone">
+              <i class="bi bi-mic-fill"></i>
+            </button>
+            <button type="button" class="btn-ctrl" id="btnToggleCam" title="Enable / Disable Camera">
+              <i class="bi bi-camera-video-fill"></i>
+            </button>
+            <button type="button" class="btn-ctrl d-none d-sm-flex" id="btnToggleScreen" title="Share Screen">
+              <i class="bi bi-display"></i>
+            </button>
+            <button type="button" class="btn-ctrl btn-end-call" id="btnEndCall" title="End Consultation">
+              <i class="bi bi-telephone-x-fill"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Call Side Chat Drawer -->
+      <div class="col-lg-3 col-12" id="inCallChatDrawer">
+        <div class="card h-100 bg-dark text-white border-secondary border-opacity-25 rounded-3 shadow">
+          <div class="card-header bg-black bg-opacity-25 py-2 px-3 border-secondary border-opacity-25 d-flex justify-content-between align-items-center">
+            <div class="fw-semibold" style="font-size: 0.88rem;">
+              <i class="bi bi-chat-text-fill text-info me-1"></i> In-Call Messages
+            </div>
+            <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.7rem;">Encrypted</span>
+          </div>
+          <div class="card-body p-2 d-flex flex-column" style="height: 400px;">
+            <div class="flex-grow-1 overflow-y-auto mb-2 p-1" id="inCallChatMessages">
+              <div class="text-center py-4 text-white-50" style="font-size: 0.8rem;">
+                <i class="bi bi-chat-heart fs-3 d-block mb-1"></i>
+                Consultation room opened. You can type messages, clinical notes, or test references here.
+              </div>
+            </div>
+            <div class="input-group input-group-sm">
+              <input type="text" class="form-control bg-secondary bg-opacity-25 text-white border-secondary" id="inCallChatInput" placeholder="Type message..." autocomplete="off">
+              <button class="btn btn-primary" type="button" id="btnSendInCallChat">
+                <i class="bi bi-send-fill"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Doctor Digital Prescription Modal -->
+<div class="modal fade" id="prescriptionModal" tabindex="-1" aria-labelledby="prescriptionModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content text-dark">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title fw-bold" id="prescriptionModalTitle">
+          <i class="bi bi-prescription2 me-1"></i> Digital Prescription Pad &amp; Consultation Summary
+        </h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="prescriptionForm">
+        <div class="modal-body p-4">
+          <div class="p-3 bg-light rounded-3 mb-3 border">
+            <div class="row g-2" style="font-size: 0.86rem;">
+              <div class="col-sm-6"><strong>Patient:</strong> {{ session_record.patient_display_name if session_record else 'Patient' }}</div>
+              <div class="col-sm-6"><strong>Doctor:</strong> {{ session_record.doctor.name if session_record and session_record.doctor else 'Doctor' }}</div>
+              <div class="col-sm-6"><strong>Date:</strong> {{ session_record.created_at.strftime('%b %d, %Y') if session_record and session_record.created_at else '' }}</div>
+              <div class="col-sm-6"><strong>Room:</strong> {{ room_id }}</div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-bold" for="prescNotesInput">Clinical Consultation Observations / Diagnosis Notes</label>
+            <textarea class="form-control" id="prescNotesInput" rows="3" placeholder="e.g. Patient presents with mild seasonal allergies and cough. Vitals stable. Advised adequate hydration."></textarea>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-bold" for="prescRxTextInput">Prescribed Medications &amp; Dosage Instructions</label>
+            <textarea class="form-control" id="prescRxTextInput" rows="4" placeholder="1. Cetirizine 10mg — 1 Tablet at bedtime for 5 days&#10;2. Paracetamol 650mg — 1 Tablet as needed for fever&#10;3. Steam inhalation twice daily"></textarea>
+            <div class="form-text">This will create a verified digital prescription record that the patient can convert to smart medicine reminders with one click.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-bold" id="btnSubmitPrescription">
+            <i class="bi bi-check2-circle me-1"></i> Complete Consultation &amp; Issue Prescription
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<!-- Socket.IO 4.7.5 Client -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+<script>
+  window.MEDINEAR_ROOM_ID = {{ room_id | tojson }};
+  window.MEDINEAR_USER_ID = {{ current_user.id if current_user else 0 }};
+  window.MEDINEAR_USER_ROLE = {{ user_role | tojson }};
+  window.MEDINEAR_ICE_SERVERS = {{ ice_servers | tojson }};
+</script>
+
+<script src="{{ url_for('static', filename='js/video_consultation.js') }}"></script>
+{% endblock %}
