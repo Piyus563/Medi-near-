@@ -2108,7 +2108,7 @@ def doctors():
     specialties = [
         "General Physician", "Cardiologist", "Dermatologist", "Dentist",
         "Pediatrician", "Eye Specialist", "Orthopedic Surgeon", "ENT Specialist",
-        "Gynecologist & Obstetrician"
+        "Gynecologist & Obstetrician", "Urologist", "Neurosurgeon", "Dietitian & Nutritionist"
     ]
 
     return render_template(

@@ -2380,6 +2380,16 @@ def seed_database(database: SQLAlchemy):
         database.session.add_all(siliguri_doctors)
         database.session.commit()
 
+    # Seed Comprehensive Practo Siliguri Directory (30 Verified Doctors across 10 Localities)
+    try:
+        from data.practo_doctors import PRACTO_SILIGURI_DOCTORS
+        for p_doc in PRACTO_SILIGURI_DOCTORS:
+            if not Doctor.query.filter_by(name=p_doc['name']).first():
+                database.session.add(Doctor(**p_doc))
+        database.session.commit()
+    except Exception as e:
+        logger.warning(f'Error seeding Practo Siliguri doctors: {e}')
+
     # 3. Seed Siliguri Hospitals & Trauma Centers
     if Hospital.query.count() < 7:
         siliguri_hospitals = [

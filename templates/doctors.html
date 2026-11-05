@@ -27,11 +27,11 @@
       <div class="col-md-7">
         <div class="d-flex align-items-center gap-2 mb-1">
           <span class="badge bg-primary-subtle text-primary border"><i class="bi bi-geo-alt-fill"></i> Siliguri, West Bengal</span>
-          <span class="badge-sample-data"><i class="bi bi-shield-check"></i> Verified Demonstration Directory</span>
+          <span class="badge bg-success-subtle text-success border"><i class="bi bi-patch-check-fill"></i> Practo Verified Siliguri Directory (40 Doctors)</span>
         </div>
         <h1 class="h3 fw-bold mb-1">Find Verified Doctors in Siliguri</h1>
         <p class="text-muted mb-0" style="font-size: 0.95rem;">
-          Discover medical specialists across 10 Siliguri localities with real-time distance and consultation availability.
+          Discover top-rated practitioners and medical specialists from Practo Siliguri across Sevoke Road, Hill Cart Road, Matigara, Pradhan Nagar, and surrounding hubs.
         </p>
       </div>
       <div class="col-md-5 text-md-end mt-3 mt-md-0">
@@ -63,16 +63,19 @@
         <div class="search-input-group">
           <i class="bi bi-person-badge icon"></i>
           <select class="form-select" id="specialtyFilter" name="specialty">
-            <option value="">All Specialties</option>
+            <option value="">All Specialties (Practo Directory)</option>
             <option value="General Physician" {% if selected_specialty == 'General Physician' %}selected{% endif %}>General Physician</option>
             <option value="Cardiologist" {% if selected_specialty == 'Cardiologist' %}selected{% endif %}>Cardiologist</option>
             <option value="Dermatologist" {% if selected_specialty == 'Dermatologist' %}selected{% endif %}>Dermatologist</option>
             <option value="Dentist" {% if selected_specialty == 'Dentist' %}selected{% endif %}>Dentist</option>
             <option value="Pediatrician" {% if selected_specialty == 'Pediatrician' %}selected{% endif %}>Pediatrician</option>
             <option value="Eye Specialist" {% if selected_specialty == 'Eye Specialist' %}selected{% endif %}>Eye Specialist</option>
-            <option value="Orthopedic" {% if selected_specialty == 'Orthopedic' %}selected{% endif %}>Orthopedic</option>
+            <option value="Orthopedic" {% if selected_specialty in ['Orthopedic', 'Orthopedic Surgeon'] %}selected{% endif %}>Orthopedic Surgeon</option>
             <option value="ENT Specialist" {% if selected_specialty == 'ENT Specialist' %}selected{% endif %}>ENT Specialist</option>
-            <option value="Gynecologist" {% if selected_specialty == 'Gynecologist' %}selected{% endif %}>Gynecologist</option>
+            <option value="Gynecologist" {% if selected_specialty in ['Gynecologist', 'Gynecologist & Obstetrician'] %}selected{% endif %}>Gynecologist & Obstetrician</option>
+            <option value="Urologist" {% if selected_specialty == 'Urologist' %}selected{% endif %}>Urologist</option>
+            <option value="Neurosurgeon" {% if selected_specialty == 'Neurosurgeon' %}selected{% endif %}>Neurosurgeon</option>
+            <option value="Dietitian" {% if selected_specialty in ['Dietitian', 'Dietitian & Nutritionist'] %}selected{% endif %}>Dietitian & Nutritionist</option>
           </select>
         </div>
       </div>
