@@ -59,6 +59,10 @@ def test_homepage_and_page_routes(client):
         response = client.get(r)
         assert response.status_code == 200, f"Route {r} failed with status {response.status_code}"
 
+    homepage = client.get("/")
+    assert b'id="doctorSearchInput" name="query"' in homepage.data
+    assert b"specialty=Dermatologist" in homepage.data
+
 # -----------------------------------------------------------------------------
 # 2. Doctor Search and Filtering
 # -----------------------------------------------------------------------------

@@ -1531,3 +1531,195 @@ a:hover {
   }
 }
 
+.medinear-navbar .nav-link {
+  border-radius: var(--radius-pill);
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.medinear-navbar .nav-link:hover,
+.medinear-navbar .nav-link.active {
+  background-color: var(--primary-subtle);
+  color: var(--primary);
+}
+
+.home-hero {
+  isolation: isolate;
+  padding: clamp(3.5rem, 8vw, 6.5rem) 0 3rem;
+  background:
+    radial-gradient(ellipse at 12% 18%, rgba(16, 185, 129, 0.12), transparent 34%),
+    radial-gradient(ellipse at 88% 12%, rgba(37, 99, 235, 0.10), transparent 32%),
+    linear-gradient(180deg, #F0FAF9 0%, #F7FAFC 78%, var(--bg-page) 100%);
+}
+
+.home-hero::before,
+.home-hero::after {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  width: 18rem;
+  height: 18rem;
+  border: 1px solid rgba(8, 127, 140, 0.08);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.home-hero::before {
+  top: 3rem;
+  left: -9rem;
+  box-shadow: 0 0 0 2.5rem rgba(8, 127, 140, 0.025), 0 0 0 5rem rgba(8, 127, 140, 0.02);
+}
+
+.home-hero::after {
+  right: -9rem;
+  bottom: 1rem;
+  box-shadow: 0 0 0 2.5rem rgba(37, 99, 235, 0.025), 0 0 0 5rem rgba(37, 99, 235, 0.02);
+}
+
+.home-hero .container {
+  position: relative;
+}
+
+.home-hero .hero-badge {
+  padding: 0.5rem 1rem;
+  box-shadow: 0 5px 18px rgba(25, 48, 71, 0.06);
+}
+
+.home-hero .hero-title {
+  max-width: 900px;
+  margin: 0 auto 0.65rem;
+  font-size: clamp(2.4rem, 5vw, 4rem);
+  letter-spacing: -0.055em;
+}
+
+.hero-title-accent {
+  color: var(--primary);
+}
+
+.home-hero .hero-subtitle {
+  max-width: 620px;
+  margin-bottom: 2rem;
+  font-size: clamp(1rem, 1.8vw, 1.15rem);
+}
+
+.home-hero .main-search-card {
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border-color: rgba(226, 232, 240, 0.9);
+  box-shadow: 0 22px 60px rgba(25, 48, 71, 0.12), 0 4px 12px rgba(25, 48, 71, 0.04);
+}
+
+.home-hero .search-input-group .form-control,
+.home-hero .search-input-group .form-select {
+  background-color: #F8FAFC;
+}
+
+.home-hero .search-input-group .form-control:hover,
+.home-hero .search-input-group .form-select:hover {
+  border-color: #B8D7D8;
+}
+
+.home-hero .btn-primary-teal {
+  min-height: 52px;
+  box-shadow: 0 8px 18px rgba(8, 127, 140, 0.2);
+}
+
+.hero-search-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.hero-shortcuts-label {
+  margin-right: 0.2rem;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.hero-shortcuts-label i {
+  color: #E89B16;
+}
+
+.hero-search-shortcuts a {
+  padding: 0.32rem 0.7rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.hero-search-shortcuts a:hover {
+  border-color: rgba(8, 127, 140, 0.35);
+  background: var(--primary-subtle);
+  color: var(--primary);
+}
+
+.home-hero .btn-quick-locality {
+  font: inherit;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.home-hero .btn-quick-locality:hover,
+.home-hero .btn-quick-locality:focus-visible {
+  border-color: var(--primary) !important;
+  background-color: var(--primary-subtle) !important;
+  color: var(--primary) !important;
+}
+
+.category-pill-card {
+  padding: 1.35rem 1.15rem;
+  border-color: rgba(226, 232, 240, 0.9);
+  box-shadow: 0 4px 14px rgba(25, 48, 71, 0.035);
+}
+
+.category-pill-card .icon-box {
+  transition: transform 0.22s ease, border-radius 0.22s ease;
+}
+
+.category-pill-card:hover .icon-box {
+  transform: translateY(-2px) scale(1.06);
+  border-radius: 16px;
+}
+
+@media (max-width: 767.98px) {
+  .home-hero {
+    padding-top: 2.75rem;
+  }
+
+  .home-hero .hero-title {
+    max-width: 520px;
+    font-size: clamp(2.15rem, 9vw, 3rem);
+  }
+
+  .home-hero .hero-subtitle {
+    margin-bottom: 1.5rem;
+  }
+
+  .hero-search-shortcuts {
+    gap: 0.4rem;
+  }
+
+  .hero-shortcuts-label {
+    flex-basis: 100%;
+  }
+
+  .home-hero .main-search-card > .d-flex {
+    align-items: flex-start !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

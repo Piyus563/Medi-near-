@@ -69,7 +69,7 @@
 <!-- ===================================================================
      Hero Section — Siliguri Location-Aware Healthcare Discovery
      =================================================================== -->
-<section class="hero-section text-center py-5">
+<section class="hero-section home-hero text-center py-5">
   <div class="container">
     <!-- Regional Context Badge -->
     <div class="hero-badge mb-3">
@@ -78,11 +78,11 @@
 
     <!-- Mandatory Exact Heading & Subtitle -->
     <h1 class="hero-title mb-2">
-      Find Trusted Healthcare Near You
+      Find Trusted Healthcare <span class="hero-title-accent">Near You</span>
     </h1>
 
     <p class="hero-subtitle mb-4">
-      Discover doctors, hospitals and pharmacies in Siliguri.
+      Find doctors, hospitals and pharmacies across Siliguri — all in one place.
     </p>
 
     <!-- Main Search & Location Selector Card -->
@@ -99,7 +99,7 @@
             <label class="form-label visually-hidden" for="doctorSearchInput">Specialty or Service</label>
             <div class="search-input-group">
               <i class="bi bi-search icon"></i>
-              <input type="text" class="form-control" id="doctorSearchInput" name="q" placeholder="Specialty, doctor, or condition (e.g. Cardiologist)">
+              <input type="text" class="form-control" id="doctorSearchInput" name="query" placeholder="Specialty, doctor, or condition" autocomplete="off">
             </div>
           </div>
 
@@ -175,6 +175,14 @@
           <button type="button" class="btn-close btn-close-sm" onclick="document.getElementById('heroLocationStatusAlert').classList.add('d-none')" aria-label="Close"></button>
         </div>
       </form>
+
+      <div class="hero-search-shortcuts" aria-label="Popular doctor searches">
+        <span class="hero-shortcuts-label"><i class="bi bi-lightning-charge-fill"></i> Popular searches</span>
+        <a href="{{ url_for('doctors') }}?specialty=General+Physician">General physician</a>
+        <a href="{{ url_for('doctors') }}?specialty=Dermatologist">Dermatologist</a>
+        <a href="{{ url_for('doctors') }}?specialty=Pediatrician">Pediatrician</a>
+        <a href="{{ url_for('doctors') }}?specialty=Dentist">Dentist</a>
+      </div>
 
       <!-- Quick Search Suggestions / Locality Quick Pills -->
       <div class="d-flex align-items-center flex-wrap gap-2 mt-3 pt-2 border-top border-light" style="font-size: 0.82rem;">
