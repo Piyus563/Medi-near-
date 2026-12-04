@@ -8,15 +8,22 @@ import re
 import json
 import uuid
 import random
+import hashlib
+import hmac
 import urllib.request
 from datetime import datetime, date, timezone, timedelta
 from functools import wraps
+
+from dotenv import load_dotenv
+load_dotenv()
 
 from flask import (
     Flask, render_template, request, jsonify, redirect,
     url_for, flash, session, abort, send_file
 )
 from flask_wtf.csrf import CSRFProtect, CSRFError
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 
@@ -29,7 +36,10 @@ try:
         calculate_haversine_distance, SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now,
         PatientHealthProfile, FamilyMember, FamilyAccessPermission, MedicalReport,
         MedicalReportResult, MedicineSchedule, MedicineDoseLog, ConsultationSession,
-        ConsultationParticipant, HealthChatHistory
+        ConsultationParticipant, HealthChatHistory, ScannedPrescription, ScannedMedicineItem,
+        HealthTimelineEvent, HealthMeasurement, WellnessDailyLog, PreventiveScreening,
+        EmergencySOSLog, EmergencyContact,
+        NotificationPreference, NotificationEvent, MessageLog, NotificationTemplate
     )
 except ImportError:
     from model import (
@@ -40,19 +50,47 @@ except ImportError:
         calculate_haversine_distance, SILIGURI_DEFAULT_COORDS, SILIGURI_LOCALITIES, get_utc_now,
         PatientHealthProfile, FamilyMember, FamilyAccessPermission, MedicalReport,
         MedicalReportResult, MedicineSchedule, MedicineDoseLog, ConsultationSession,
-        ConsultationParticipant, HealthChatHistory
+        ConsultationParticipant, HealthChatHistory, ScannedPrescription, ScannedMedicineItem,
+        HealthTimelineEvent, HealthMeasurement, WellnessDailyLog, PreventiveScreening,
+        EmergencySOSLog, EmergencyContact,
+        NotificationPreference, NotificationEvent, MessageLog, NotificationTemplate
     )
 
 
 from flask_socketio import SocketIO
 from services.companion_service import process_companion_chat, build_patient_health_context
-from services.report_analyzer_service import process_report_upload, get_historical_biomarker_trends
+from services.report_analyzer_service import (
+    process_report_upload, get_historical_biomarker_trends,
+    reanalyze_report_by_id, delete_report_by_id
+)
 from services.reminder_service import sync_daily_doses_for_user, record_dose_action, convert_prescription_to_schedule, init_scheduler
 from services.video_service import (
     create_consultation_session, verify_room_access, record_participant_presence,
     end_consultation_session, push_http_signal, poll_http_signals,
     register_socketio_events, DEFAULT_ICE_SERVERS
 )
+from services.prescription_ocr_service import process_prescription_upload, sync_prescription_to_reminders
+from services.timeline_service import get_patient_health_timeline, log_health_vital, compare_medical_reports
+from services.sos_service import (
+    trigger_emergency_sos, get_emergency_medical_card,
+    list_emergency_contacts, add_emergency_contact, update_emergency_contact, delete_emergency_contact
+)
+from services.wellness_service import get_or_create_today_wellness, update_wellness_log, get_user_preventive_screenings, mark_screening_completed
+from services.doctor_matcher_service import match_doctors_smart
+from services.razorpay_service import (
+    get_razorpay_credentials, is_test_key,
+    create_razorpay_checkout_order, verify_razorpay_payment,
+    handle_razorpay_failure_or_cancel, process_razorpay_webhook
+)
+from services.notification_service import (
+    ensure_default_templates, get_or_create_preference,
+    dispatch_notification_event, retry_failed_log, EVENT_CATALOG
+)
+from services.whatsapp_service import (
+    verify_whatsapp_webhook_signature, normalize_phone,
+    mask_phone, get_whatsapp_config
+)
+from services.sms_service import get_sms_config
 
 from ai_triage import (
     analyze_symptoms, find_matching_doctors, find_matching_products, find_matching_lab_tests,
@@ -80,9 +118,15 @@ app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10MB max upload
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
 
-# Initialize SQLAlchemy & CSRF Protection
+# Initialize SQLAlchemy & CSRF Protection & Rate Limiter
 db.init_app(app)
 csrf = CSRFProtect(app)
+limiter = Limiter(
+    key_func=get_remote_address,
+    app=app,
+    storage_uri="memory://",
+    default_limits=[]
+)
 
 # Initialize Flask-SocketIO for real-time video/audio consultation signaling
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
@@ -94,6 +138,7 @@ register_socketio_events(socketio)
 with app.app_context():
     db.create_all()
     seed_database(db)
+    ensure_default_templates()
     init_scheduler(app)
 
 # -----------------------------------------------------------------------------
@@ -766,6 +811,9 @@ def checkout_view():
             }
         pharmacy_groups[p_id]["items"].append(item)
 
+    rzp_key_id, rzp_key_secret, _ = get_razorpay_credentials()
+    razorpay_configured = bool(rzp_key_id and rzp_key_secret and not rzp_key_id.startswith("rzp_live_"))
+
     return render_template(
         "checkout.html",
         active_page="checkout",
@@ -776,7 +824,8 @@ def checkout_view():
         delivery_fee=delivery_fee,
         tax_amount=tax_amount,
         total_amount=total_amount,
-        pharmacy_groups=pharmacy_groups
+        pharmacy_groups=pharmacy_groups,
+        razorpay_configured=razorpay_configured
     )
 
 @app.route("/api/checkout", methods=["POST"])
@@ -802,8 +851,14 @@ def api_checkout():
     recipient_phone = (data.get("recipient_phone") or user.phone).strip()
     delivery_address_text = (data.get("delivery_address") or "").strip()
     delivery_locality = (data.get("locality") or "Sevoke Road").strip()
-    payment_method = data.get("payment_method", "SIMULATED_UPI")
+    payment_method = data.get("payment_method", "CASH_ON_DELIVERY")
     prescription_id = data.get("prescription_id")
+
+    if payment_method == "RAZORPAY":
+        return jsonify({
+            "success": False,
+            "message": "Online Razorpay payments must be initiated via /api/payment/create-order and verified server-side."
+        }), 400
 
     if not delivery_address_text:
         return jsonify({"success": False, "message": "Delivery address is required."}), 400
@@ -968,6 +1023,24 @@ def api_checkout():
 
         db.session.commit()
 
+        try:
+            dispatch_notification_event(
+                event_type="ORDER_PLACED",
+                user_id=user_id,
+                event_key=f"ORDER_PLACED:{new_order.order_number}",
+                variables={
+                    "order_number": new_order.order_number,
+                    "amount": f"{new_order.total_amount:.2f}",
+                },
+                entity_type="Order",
+                entity_id=new_order.order_number,
+                link_url=f"/order/{new_order.order_number}",
+                recipient_phone=new_order.customer_phone,
+                create_in_app=False,
+            )
+        except Exception as notif_err:
+            app.logger.warning("Order notification error: %s", notif_err)
+
         return jsonify({
             "success": True,
             "order_number": new_order.order_number,
@@ -1090,6 +1163,20 @@ def api_cancel_order(order_number):
         db.session.add(notif)
 
         db.session.commit()
+        try:
+            dispatch_notification_event(
+                event_type="ORDER_CANCELLED",
+                user_id=order.user_id,
+                event_key=f"ORDER_CANCELLED:{order.order_number}",
+                variables={"order_number": order.order_number},
+                entity_type="Order",
+                entity_id=order.order_number,
+                link_url=f"/order/{order.order_number}",
+                recipient_phone=order.customer_phone,
+                create_in_app=False,
+            )
+        except Exception as notif_err:
+            app.logger.warning("Order cancel notification error: %s", notif_err)
         return jsonify({"success": True, "message": "Order cancelled successfully.", "status": "CANCELLED"})
 
     except Exception as e:
@@ -1115,9 +1202,10 @@ def pharmacy_dashboard():
     if not pharmacy:
         abort(404)
 
-    # Incoming orders for this pharmacy
-    fulfilment_groups = FulfilmentGroup.query.filter_by(
-        pharmacy_id=pharmacy.id
+    # Incoming paid / COD orders for this pharmacy (exclude unpaid Razorpay pending/failed attempts)
+    fulfilment_groups = FulfilmentGroup.query.join(Order).filter(
+        FulfilmentGroup.pharmacy_id == pharmacy.id,
+        ~Order.status.in_(["PAYMENT_PENDING", "PAYMENT_FAILED"])
     ).order_by(FulfilmentGroup.id.desc()).all()
 
     # Low stock items (< 10 units)
@@ -1221,6 +1309,30 @@ def api_pharmacy_order_action(order_id):
     db.session.add(notif)
 
     db.session.commit()
+
+    try:
+        action_event_map = {
+            "accept": "ORDER_ACCEPTED",
+            "preparing": "ORDER_PREPARING",
+            "ready_pickup": "ORDER_DISPATCHED",
+            "reject": "ORDER_CANCELLED",
+        }
+        ev_type = action_event_map.get(action)
+        if ev_type and order.user_id:
+            dispatch_notification_event(
+                event_type=ev_type,
+                user_id=order.user_id,
+                event_key=f"{ev_type}:{order.order_number}:{action}",
+                variables={"order_number": order.order_number},
+                entity_type="Order",
+                entity_id=order.order_number,
+                link_url=f"/order/{order.order_number}",
+                recipient_phone=order.customer_phone,
+                create_in_app=False,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Pharmacy action notification error: %s", notif_err)
+
     return jsonify({"success": True, "order_status": order.status, "message": msg})
 
 @app.route("/api/pharmacy/inventory/update", methods=["POST"])
@@ -1322,6 +1434,20 @@ def api_upload_prescription():
     db.session.add(prescription)
     db.session.commit()
 
+    try:
+            dispatch_notification_event(
+                event_type="PRESCRIPTION_UPLOADED",
+                user_id=session["user_id"],
+                event_key=f"PRESCRIPTION_UPLOADED:{prescription.prescription_code}",
+                variables={"ref": prescription.prescription_code},
+                entity_type="Prescription",
+                entity_id=str(prescription.id),
+                link_url="/prescriptions",
+                create_in_app=True,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Prescription upload notification error: %s", notif_err)
+
     return jsonify({
         "success": True,
         "message": "Prescription uploaded successfully and queued for pharmacist verification.",
@@ -1393,6 +1519,25 @@ def api_review_prescription(prescription_id):
     db.session.add(notif)
 
     db.session.commit()
+
+    try:
+        if prescription.user_id:
+            dispatch_notification_event(
+                event_type="PRESCRIPTION_REVIEWED",
+                user_id=prescription.user_id,
+                event_key=f"PRESCRIPTION_REVIEWED:{prescription.prescription_code}:{status}",
+                variables={
+                    "ref": prescription.prescription_code,
+                    "status": status,
+                },
+                entity_type="Prescription",
+                entity_id=str(prescription.id),
+                link_url="/prescriptions",
+                create_in_app=False,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Prescription review notification error: %s", notif_err)
+
     return jsonify({"success": True, "message": f"Prescription marked as {status}."})
 
 # -----------------------------------------------------------------------------
@@ -1483,6 +1628,46 @@ def api_delivery_update_status(assignment_id):
     db.session.add(notif)
 
     db.session.commit()
+
+    try:
+        delivery_ev_map = {
+            "PICKED_UP": "DELIVERY_PARTNER_ASSIGNED",
+            "OUT_FOR_DELIVERY": "ORDER_OUT_FOR_DELIVERY",
+            "DELIVERED": "ORDER_DELIVERED",
+        }
+        ev_type = delivery_ev_map.get(status)
+        if ev_type and order.user_id:
+            rider_name = da.rider_name or (da.operator.name if da.operator else "MediNear Partner")
+            dispatch_notification_event(
+                event_type=ev_type,
+                user_id=order.user_id,
+                event_key=f"{ev_type}:{order.order_number}",
+                variables={
+                    "order_number": order.order_number,
+                    "rider_name": rider_name,
+                    "locality": order.delivery_locality or "Siliguri",
+                },
+                entity_type="Order",
+                entity_id=order.order_number,
+                link_url=f"/order/{order.order_number}",
+                recipient_phone=order.customer_phone,
+                create_in_app=False,
+            )
+            if status == "PICKED_UP":
+                dispatch_notification_event(
+                    event_type="ORDER_DISPATCHED",
+                    user_id=order.user_id,
+                    event_key=f"ORDER_DISPATCHED:{order.order_number}",
+                    variables={"order_number": order.order_number},
+                    entity_type="Order",
+                    entity_id=order.order_number,
+                    link_url=f"/order/{order.order_number}",
+                    recipient_phone=order.customer_phone,
+                    create_in_app=False,
+                )
+    except Exception as notif_err:
+        app.logger.warning("Delivery notification error: %s", notif_err)
+
     return jsonify({"success": True, "status": da.status, "message": msg})
 
 # -----------------------------------------------------------------------------
@@ -1611,11 +1796,62 @@ def api_book_lab_test():
     db.session.add(notif)
 
     db.session.commit()
+
+    try:
+        dispatch_notification_event(
+            event_type="LAB_TEST_BOOKED",
+            user_id=user_id,
+            event_key=f"LAB_TEST_BOOKED:{booking.booking_ref}",
+            variables={
+                "test_name": test.test_name,
+                "ref": booking.booking_ref,
+                "date": booking.booking_date,
+                "time_slot": booking.time_slot,
+            },
+            entity_type="LabBooking",
+            entity_id=booking.booking_ref,
+            link_url="/dashboard",
+            recipient_phone=booking.patient_phone,
+            create_in_app=False,
+        )
+    except Exception as notif_err:
+        app.logger.warning("Lab booking notification error: %s", notif_err)
+
     return jsonify({
         "success": True,
         "booking_ref": booking.booking_ref,
         "message": f"Diagnostic test {test.test_name} booked successfully (Ref: {booking_ref})."
     }), 201
+
+
+@app.route("/api/admin/lab-bookings/<int:booking_id>/complete", methods=["POST"])
+@admin_required
+def api_admin_complete_lab_booking(booking_id):
+    """Marks a diagnostic lab test booking as Completed and notifies the patient without exposing PHI."""
+    booking = db.session.get(LabBooking, booking_id)
+    if not booking:
+        return jsonify({"success": False, "message": "Lab booking not found."}), 404
+
+    booking.status = "Completed"
+    db.session.commit()
+
+    try:
+        if booking.user_id:
+            dispatch_notification_event(
+                event_type="LAB_TEST_COMPLETED",
+                user_id=booking.user_id,
+                event_key=f"LAB_TEST_COMPLETED:{booking.booking_ref}",
+                variables={"ref": booking.booking_ref},
+                entity_type="LabBooking",
+                entity_id=booking.booking_ref,
+                link_url="/health-hub?tab=reports",
+                recipient_phone=booking.patient_phone,
+                create_in_app=True,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Lab completion notification error: %s", notif_err)
+
+    return jsonify({"success": True, "booking_ref": booking.booking_ref, "status": booking.status})
 
 # -----------------------------------------------------------------------------
 # NOTIFICATIONS & ADDRESS BOOK
@@ -2021,6 +2257,26 @@ def api_process_refund(payment_id):
     )
 
     db.session.commit()
+
+    try:
+        if payment.order and payment.order.user_id:
+            dispatch_notification_event(
+                event_type="REFUND_PROCESSED",
+                user_id=payment.order.user_id,
+                event_key=f"REFUND_PROCESSED:{payment.id}",
+                variables={
+                    "ref": payment.order.order_number,
+                    "amount": f"{payment.amount:.2f}",
+                },
+                entity_type="Payment",
+                entity_id=str(payment.id),
+                link_url=f"/order/{payment.order.order_number}",
+                recipient_phone=payment.order.customer_phone,
+                create_in_app=False,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Refund notification error: %s", notif_err)
+
     return jsonify({
         "success": True,
         "message": f"Refund of ₹{payment.amount:.2f} processed successfully.",
@@ -2030,80 +2286,116 @@ def api_process_refund(payment_id):
 # -----------------------------------------------------------------------------
 # HOMEPAGE & CORE VIEW ROUTES (PRESERVED & ENHANCED)
 # -----------------------------------------------------------------------------
-@app.route("/")
-def index():
-    """Super App Homepage: Search-first hero, quick-commerce categories, featured medicines, doctors, labs."""
+def _extract_location_filters():
     user_lat = request.args.get("lat")
     user_lng = request.args.get("lng")
-    locality = request.args.get("locality", "Sevoke Road")
-
+    locality = (request.args.get("locality") or "").strip()
+    radius_raw = request.args.get("radius")
     try:
         user_lat = float(user_lat) if user_lat else None
         user_lng = float(user_lng) if user_lng else None
     except (TypeError, ValueError):
         user_lat, user_lng = None, None
+    try:
+        selected_radius = int(radius_raw) if radius_raw else None
+    except (TypeError, ValueError):
+        selected_radius = None
+    return user_lat, user_lng, locality, selected_radius
+
+
+def _compute_distance_map(items, user_lat, user_lng):
+    ref_lat = user_lat if user_lat is not None else SILIGURI_DEFAULT_COORDS["lat"]
+    ref_lng = user_lng if user_lng is not None else SILIGURI_DEFAULT_COORDS["lng"]
+    distances = {}
+    for item in items:
+        d = calculate_haversine_distance(ref_lat, ref_lng, item.latitude, item.longitude)
+        distances[item.id] = round(d, 1) if d is not None else getattr(item, "distance_km", None)
+    return distances
+
+
+@app.route("/")
+def index():
+    """Super App Homepage: Search-first hero, quick-commerce categories, featured medicines, doctors, labs."""
+    user_lat, user_lng, locality, selected_radius = _extract_location_filters()
+    selected_locality = locality or "Sevoke Road"
+    effective_radius = selected_radius or 10
 
     # Featured Medicines from database
     featured_medicines = Product.query.filter_by(is_active=True).limit(8).all()
 
-    # Nearby Pharmacies
-    nearby_pharmacies = Pharmacy.query.filter_by(is_active=True).limit(6).all()
+    # Map & discovery pools
+    all_map_doctors = Doctor.query.filter_by(verification_status=True).all()
+    all_map_hospitals = Hospital.query.filter_by(verification_status=True).all()
+    all_map_pharmacies = Pharmacy.query.filter_by(is_active=True).all()
 
-    # Popular Doctors
-    featured_doctors = Doctor.query.filter_by(verification_status=True).limit(4).all()
-
-    # Hospitals in Siliguri
-    hospitals_list = Hospital.query.filter_by(verification_status=True).limit(6).all()
-    all_doctors = Doctor.query.filter_by(verification_status=True).limit(6).all()
+    nearby_pharmacies = all_map_pharmacies[:6]
+    featured_doctors = all_map_doctors[:4]
+    hospitals_list = all_map_hospitals[:6]
+    all_doctors = all_map_doctors[:6]
     popular_tests = LabTest.query.filter_by(is_active=True).limit(6).all()
+
+    doctor_distances = _compute_distance_map(all_map_doctors, user_lat, user_lng)
+    hospital_distances = _compute_distance_map(all_map_hospitals, user_lat, user_lng)
+    pharmacy_distances = _compute_distance_map(all_map_pharmacies, user_lat, user_lng)
+
+    map_markers_payload = {
+        "doctors": [d.to_dict(user_lat, user_lng) for d in all_map_doctors],
+        "hospitals": [h.to_dict(user_lat, user_lng) for h in all_map_hospitals],
+        "pharmacies": [p.to_dict(user_lat, user_lng) for p in all_map_pharmacies],
+    }
 
     return render_template(
         "index.html",
         active_page="home",
         user_lat=user_lat,
         user_lng=user_lng,
-        locality=locality,
-        selected_locality=locality,
-        selected_radius=10,
+        locality=selected_locality,
+        selected_locality=selected_locality,
+        selected_radius=effective_radius,
         featured_medicines=featured_medicines,
         nearby_pharmacies=nearby_pharmacies,
         pharmacies=nearby_pharmacies,
         featured_doctors=featured_doctors,
         doctors=all_doctors,
         hospitals=hospitals_list,
-        popular_tests=popular_tests
+        popular_tests=popular_tests,
+        doctor_distances=doctor_distances,
+        hospital_distances=hospital_distances,
+        pharmacy_distances=pharmacy_distances,
+        map_markers_json=json.dumps(map_markers_payload)
     )
 
 @app.route("/doctors")
 def doctors():
     """Doctor discovery and appointment listings page."""
-    specialty = request.args.get("specialty", "")
-    query = request.args.get("query", "").strip()
-    locality = request.args.get("locality", "")
-    user_lat = request.args.get("lat")
-    user_lng = request.args.get("lng")
-
-    try:
-        user_lat = float(user_lat) if user_lat else None
-        user_lng = float(user_lng) if user_lng else None
-    except (TypeError, ValueError):
-        user_lat, user_lng = None, None
+    specialty = request.args.get("specialty", "").strip()
+    query = (request.args.get("q") or request.args.get("query") or "").strip()
+    sort_by = request.args.get("sort", "distance_asc").strip() or "distance_asc"
+    user_lat, user_lng, locality, selected_radius = _extract_location_filters()
 
     q = Doctor.query.filter_by(verification_status=True)
     if specialty:
         q = q.filter(Doctor.specialty.ilike(f"%{specialty}%"))
-    if locality:
+    if locality and locality.lower() not in ("siliguri", "all siliguri", "current location"):
         q = q.filter(Doctor.locality.ilike(f"%{locality}%"))
     if query:
         q = q.filter(
             (Doctor.name.ilike(f"%{query}%")) |
             (Doctor.specialty.ilike(f"%{query}%")) |
-            (Doctor.clinic_name.ilike(f"%{query}%"))
+            (Doctor.clinic_name.ilike(f"%{query}%")) |
+            (Doctor.locality.ilike(f"%{query}%"))
         )
 
     doctor_list = q.all()
-    if user_lat is not None and user_lng is not None:
-        doctor_list.sort(key=lambda d: calculate_haversine_distance(user_lat, user_lng, d.latitude, d.longitude) or 999.0)
+    doctor_distances = _compute_distance_map(doctor_list, user_lat, user_lng)
+
+    if selected_radius:
+        doctor_list = [
+            d for d in doctor_list
+            if (doctor_distances.get(d.id) is None) or (doctor_distances[d.id] <= selected_radius)
+        ]
+
+    doctor_list.sort(key=lambda d: doctor_distances.get(d.id) if doctor_distances.get(d.id) is not None else 999.0)
 
     specialties = [
         "General Physician", "Cardiologist", "Dermatologist", "Dentist",
@@ -2115,9 +2407,14 @@ def doctors():
         "doctors.html",
         active_page="doctors",
         doctors=doctor_list,
+        doctor_distances=doctor_distances,
         specialties=specialties,
         selected_specialty=specialty,
+        selected_locality=locality,
+        selected_radius=selected_radius,
+        current_sort=sort_by,
         search_query=query,
+        query=query,
         user_lat=user_lat,
         user_lng=user_lng
     )
@@ -2128,32 +2425,101 @@ def doctor_details(doctor_id):
     doctor = db.session.get(Doctor, doctor_id)
     if not doctor:
         abort(404)
-    return render_template("doctor_details.html", active_page="doctors", doctor=doctor)
+    user_lat, user_lng, _, _ = _extract_location_filters()
+    ref_lat = user_lat if user_lat is not None else SILIGURI_DEFAULT_COORDS["lat"]
+    ref_lng = user_lng if user_lng is not None else SILIGURI_DEFAULT_COORDS["lng"]
+    doctor_distance = calculate_haversine_distance(ref_lat, ref_lng, doctor.latitude, doctor.longitude)
+    similar_doctors = Doctor.query.filter(
+        Doctor.id != doctor.id,
+        Doctor.verification_status == True,
+        Doctor.specialty == doctor.specialty
+    ).limit(4).all()
+    return render_template(
+        "doctor_details.html",
+        active_page="doctors",
+        doctor=doctor,
+        similar_doctors=similar_doctors,
+        doctor_distance=doctor_distance,
+        current_distance=doctor_distance,
+        user_lat=user_lat,
+        user_lng=user_lng
+    )
 
 @app.route("/hospitals")
 def hospitals():
     """24/7 Hospitals and emergency trauma centers in Siliguri."""
-    locality = request.args.get("locality", "")
+    query = (request.args.get("q") or request.args.get("query") or "").strip()
+    user_lat, user_lng, locality, selected_radius = _extract_location_filters()
     hosp_query = Hospital.query.filter_by(verification_status=True)
-    if locality:
+    if locality and locality.lower() not in ("siliguri", "all siliguri"):
         hosp_query = hosp_query.filter(Hospital.locality.ilike(f"%{locality}%"))
-    return render_template("hospitals.html", active_page="hospitals", hospitals=hosp_query.all())
+    if query:
+        hosp_query = hosp_query.filter(
+            (Hospital.name.ilike(f"%{query}%")) |
+            (Hospital.category.ilike(f"%{query}%")) |
+            (Hospital.address.ilike(f"%{query}%")) |
+            (Hospital.locality.ilike(f"%{query}%"))
+        )
+    hospitals_list = hosp_query.all()
+    hospital_distances = _compute_distance_map(hospitals_list, user_lat, user_lng)
+    if selected_radius:
+        hospitals_list = [
+            h for h in hospitals_list
+            if (hospital_distances.get(h.id) is None) or (hospital_distances[h.id] <= selected_radius)
+        ]
+    hospitals_list.sort(key=lambda h: hospital_distances.get(h.id) if hospital_distances.get(h.id) is not None else 999.0)
+    return render_template(
+        "hospitals.html",
+        active_page="hospitals",
+        hospitals=hospitals_list,
+        hospital_distances=hospital_distances,
+        query=query,
+        selected_locality=locality,
+        selected_radius=selected_radius,
+        user_lat=user_lat,
+        user_lng=user_lng
+    )
 
 @app.route("/pharmacies")
 def pharmacies():
     """Siliguri verified pharmacies and real-time inventory discovery."""
-    locality = request.args.get("locality", "")
-    query = request.args.get("query", "").strip()
+    query = (request.args.get("q") or request.args.get("query") or "").strip()
+    user_lat, user_lng, locality, selected_radius = _extract_location_filters()
 
     p_query = Pharmacy.query
-    if locality:
+    if locality and locality.lower() not in ("siliguri", "all siliguri"):
         p_query = p_query.filter(Pharmacy.locality.ilike(f"%{locality}%"))
     if query:
+        matching_inv_pharmacy_ids = [
+            pi.pharmacy_id for pi in PharmacyInventory.query.join(Product).filter(
+                Product.name.ilike(f"%{query}%") | Product.generic_name.ilike(f"%{query}%")
+            ).all()
+        ]
         p_query = p_query.filter(
             (Pharmacy.name.ilike(f"%{query}%")) |
-            (Pharmacy.address.ilike(f"%{query}%"))
+            (Pharmacy.address.ilike(f"%{query}%")) |
+            (Pharmacy.locality.ilike(f"%{query}%")) |
+            (Pharmacy.id.in_(matching_inv_pharmacy_ids) if matching_inv_pharmacy_ids else False)
         )
-    return render_template("pharmacies.html", active_page="pharmacies", pharmacies=p_query.all())
+    pharmacies_list = p_query.all()
+    pharmacy_distances = _compute_distance_map(pharmacies_list, user_lat, user_lng)
+    if selected_radius:
+        pharmacies_list = [
+            p for p in pharmacies_list
+            if (pharmacy_distances.get(p.id) is None) or (pharmacy_distances[p.id] <= selected_radius)
+        ]
+    pharmacies_list.sort(key=lambda p: pharmacy_distances.get(p.id) if pharmacy_distances.get(p.id) is not None else 999.0)
+    return render_template(
+        "pharmacies.html",
+        active_page="pharmacies",
+        pharmacies=pharmacies_list,
+        pharmacy_distances=pharmacy_distances,
+        query=query,
+        selected_locality=locality,
+        selected_radius=selected_radius,
+        user_lat=user_lat,
+        user_lng=user_lng
+    )
 
 @app.route("/ai-assistant")
 def ai_assistant():
@@ -2284,6 +2650,39 @@ def register():
         user.set_password(password)
         db.session.add(user)
         db.session.commit()
+
+        # Record explicit notification consent from registration form
+        consent_raw = (request.form.get("notification_consent") or "").strip().lower()
+        notification_consent = consent_raw in ("on", "true", "1", "yes")
+        pref = NotificationPreference(
+            user_id=user.id,
+            verified_phone=normalize_phone(phone),
+            whatsapp_enabled=notification_consent,
+            sms_enabled=notification_consent,
+            sms_fallback_enabled=True,
+            in_app_enabled=True,
+            consent_given=notification_consent,
+            consent_timestamp=get_utc_now() if notification_consent else None,
+            consent_source="registration_form" if notification_consent else "registration_declined",
+        )
+        db.session.add(pref)
+        db.session.commit()
+
+        if notification_consent:
+            try:
+                dispatch_notification_event(
+                    event_type="REGISTRATION_SUCCESS",
+                    user_id=user.id,
+                    event_key=f"REGISTRATION_SUCCESS:{user.id}",
+                    variables={"patient_name": user.name},
+                    entity_type="User",
+                    entity_id=str(user.id),
+                    link_url="/dashboard",
+                    recipient_phone=user.phone,
+                    create_in_app=True,
+                )
+            except Exception as notif_err:
+                app.logger.warning("Registration notification error: %s", notif_err)
 
         session["user_id"] = user.id
         session["user_role"] = user.role
@@ -2456,6 +2855,27 @@ def api_request_appointment():
     db.session.add(appointment)
     db.session.commit()
 
+    try:
+        if user_id:
+            dispatch_notification_event(
+                event_type="APPOINTMENT_BOOKED",
+                user_id=user_id,
+                event_key=f"APPOINTMENT_BOOKED:{booking_ref}",
+                variables={
+                    "doctor_name": doctor.name,
+                    "date": str(appointment_date),
+                    "time_slot": time_slot,
+                    "ref": booking_ref,
+                },
+                entity_type="Appointment",
+                entity_id=booking_ref,
+                link_url="/dashboard",
+                recipient_phone=patient_phone,
+                create_in_app=True,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Appointment booking notification error: %s", notif_err)
+
     return jsonify({
         "success": True,
         "booking_ref": booking_ref,
@@ -2484,7 +2904,95 @@ def api_cancel_appointment(booking_ref):
 
     apt.status = "Cancelled"
     db.session.commit()
+
+    try:
+        if apt.user_id:
+            doc_name = apt.doctor.name if apt.doctor else "Doctor"
+            dispatch_notification_event(
+                event_type="APPOINTMENT_CANCELLED",
+                user_id=apt.user_id,
+                event_key=f"APPOINTMENT_CANCELLED:{booking_ref}",
+                variables={
+                    "doctor_name": doc_name,
+                    "date": apt.appointment_date,
+                    "ref": booking_ref,
+                },
+                entity_type="Appointment",
+                entity_id=booking_ref,
+                link_url="/dashboard",
+                recipient_phone=apt.patient_phone,
+                create_in_app=True,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Appointment cancel notification error: %s", notif_err)
+
     return jsonify({"success": True, "message": f"Appointment {booking_ref} cancelled successfully."})
+
+
+@app.route("/api/appointments/<booking_ref>/reschedule", methods=["POST"])
+@login_required
+def api_reschedule_appointment(booking_ref):
+    """Reschedules an appointment date/time slot and dispatches patient notification."""
+    apt = Appointment.query.filter_by(booking_ref=booking_ref).first()
+    if not apt:
+        return jsonify({"success": False, "message": "Appointment not found."}), 404
+
+    user_id = session.get("user_id")
+    user_role = session.get("user_role")
+    if apt.user_id and apt.user_id != user_id and user_role not in ("admin", "doctor"):
+        return jsonify({"success": False, "message": "Unauthorized to reschedule this appointment."}), 403
+
+    data = request.get_json() or {}
+    new_date = (data.get("appointment_date") or "").strip()
+    new_slot = (data.get("time_slot") or "").strip()
+    if not new_date or not new_slot:
+        return jsonify({"success": False, "message": "Both appointment_date and time_slot are required."}), 400
+
+    try:
+        datetime.strptime(str(new_date), "%Y-%m-%d")
+    except ValueError:
+        return jsonify({"success": False, "message": "Invalid date format. Expected YYYY-MM-DD."}), 400
+
+    conflict = Appointment.query.filter_by(
+        doctor_id=apt.doctor_id, appointment_date=str(new_date), time_slot=new_slot
+    ).first()
+    if conflict and conflict.id != apt.id and conflict.status != "Cancelled":
+        return jsonify({"success": False, "message": "Selected slot is already booked."}), 409
+
+    apt.appointment_date = str(new_date)
+    apt.time_slot = new_slot
+    apt.status = "Confirmed"
+    db.session.commit()
+
+    try:
+        if apt.user_id:
+            doc_name = apt.doctor.name if apt.doctor else "Doctor"
+            dispatch_notification_event(
+                event_type="APPOINTMENT_RESCHEDULED",
+                user_id=apt.user_id,
+                event_key=f"APPOINTMENT_RESCHEDULED:{booking_ref}:{new_date}:{new_slot}",
+                variables={
+                    "doctor_name": doc_name,
+                    "date": str(new_date),
+                    "time_slot": new_slot,
+                    "ref": booking_ref,
+                },
+                entity_type="Appointment",
+                entity_id=booking_ref,
+                link_url="/dashboard",
+                recipient_phone=apt.patient_phone,
+                create_in_app=True,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Appointment reschedule notification error: %s", notif_err)
+
+    return jsonify({
+        "success": True,
+        "booking_ref": booking_ref,
+        "appointment_date": apt.appointment_date,
+        "time_slot": apt.time_slot,
+        "message": f"Appointment rescheduled to {new_date} at {new_slot}."
+    })
 
 # -----------------------------------------------------------------------------
 # HEALTHCARE PROVIDER CONSOLE (DOCTOR PORTAL)
@@ -2564,6 +3072,30 @@ def api_provider_update_appointment_status(apt_id):
         db.session.add(notif)
 
     db.session.commit()
+
+    try:
+        if apt.user_id and status in ("Confirmed", "Cancelled"):
+            doc_name = apt.doctor.name if apt.doctor else "Doctor"
+            ev_type = "APPOINTMENT_CONFIRMED" if status == "Confirmed" else "APPOINTMENT_CANCELLED"
+            dispatch_notification_event(
+                event_type=ev_type,
+                user_id=apt.user_id,
+                event_key=f"{ev_type}:{apt.booking_ref}:{status}",
+                variables={
+                    "doctor_name": doc_name,
+                    "date": apt.appointment_date,
+                    "time_slot": apt.time_slot,
+                    "ref": apt.booking_ref,
+                },
+                entity_type="Appointment",
+                entity_id=apt.booking_ref,
+                link_url="/dashboard",
+                recipient_phone=apt.patient_phone,
+                create_in_app=False,
+            )
+    except Exception as notif_err:
+        app.logger.warning("Provider status notification error: %s", notif_err)
+
     return jsonify({
         "success": True,
         "status": apt.status,
@@ -2666,10 +3198,37 @@ def admin():
     audit_logs_list = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(30).all()
     payments_list = Payment.query.order_by(Payment.created_at.desc()).limit(20).all()
 
+    ensure_default_templates()
+    recent_message_logs = MessageLog.query.order_by(MessageLog.created_at.desc()).limit(40).all()
+    notification_events = NotificationEvent.query.order_by(NotificationEvent.created_at.desc()).limit(30).all()
+    notification_templates = NotificationTemplate.query.order_by(NotificationTemplate.event_type.asc()).all()
+    total_msg_count = MessageLog.query.count()
+    wa_sent_count = MessageLog.query.filter_by(channel="WHATSAPP").count()
+    sms_sent_count = MessageLog.query.filter_by(channel="SMS").count()
+    inapp_sent_count = MessageLog.query.filter_by(channel="IN_APP").count()
+    delivered_msg_count = MessageLog.query.filter(MessageLog.delivery_status.in_(["SENT", "DELIVERED", "READ"])).count()
+    failed_msg_count = MessageLog.query.filter_by(delivery_status="FAILED").count()
+    wa_cfg = get_whatsapp_config()
+    sms_cfg = get_sms_config()
+    msg_stats = {
+        "total": total_msg_count,
+        "whatsapp": wa_sent_count,
+        "sms": sms_sent_count,
+        "in_app": inapp_sent_count,
+        "delivered": delivered_msg_count,
+        "failed": failed_msg_count,
+        "wa_provider": wa_cfg.get("provider"),
+        "wa_configured": bool(wa_cfg.get("is_configured")),
+        "sms_provider": sms_cfg.get("provider"),
+        "sms_configured": bool(sms_cfg.get("is_configured")),
+    }
+
     return render_template(
         "admin.html",
         active_page="admin",
+        active_admin_tab=request.args.get("tab", "analytics"),
         doctors=doctors_list,
+        doctors_list=doctors_list,
         hospitals=hospitals_list,
         pharmacies=pharmacies_list,
         total_orders=total_orders,
@@ -2689,10 +3248,19 @@ def admin():
         recent_orders=recent_orders,
         recent_events=recent_events,
         complaints=complaints_list,
+        complaints_list=complaints_list,
         users=users_list,
+        users_list=users_list,
         products=products_list,
+        products_list=products_list,
         audit_logs=audit_logs_list,
-        payments=payments_list
+        audit_logs_list=audit_logs_list,
+        payments=payments_list,
+        payments_list=payments_list,
+        msg_stats=msg_stats,
+        recent_message_logs=recent_message_logs,
+        notification_events=notification_events,
+        notification_templates=notification_templates,
     )
 
 @app.route("/api/admin/providers/<int:doctor_id>/toggle-status", methods=["POST"])
@@ -2861,17 +3429,19 @@ def api_admin_add_product():
     data = request.get_json() or {}
     name = (data.get("name") or "").strip()
     generic_name = (data.get("generic_name") or "").strip()
-    brand = (data.get("brand") or "").strip()
+    brand = (data.get("brand") or "MediNear Standard").strip() or "MediNear Standard"
     category = (data.get("category") or "Fever & Pain Relief").strip()
 
-    if not name or not generic_name or not brand:
-        return jsonify({"success": False, "message": "Medicine name, generic composition, and brand are required."}), 400
+    if not name or not generic_name:
+        return jsonify({"success": False, "message": "Medicine name and generic composition are required."}), 400
 
     try:
-        base_mrp = float(data.get("base_mrp", 100.0))
-        selling_price = float(data.get("selling_price", 90.0))
+        raw_price = data.get("selling_price", data.get("price", 90.0))
+        selling_price = float(raw_price)
+        base_mrp = float(data.get("base_mrp", selling_price))
+        initial_stock = int(data.get("initial_stock", data.get("stock", 50)))
     except (ValueError, TypeError):
-        base_mrp, selling_price = 100.0, 90.0
+        base_mrp, selling_price, initial_stock = 100.0, 90.0, 50
 
     sku = f"MED-{uuid.uuid4().hex[:8].upper()}"
     product = Product(
@@ -2900,7 +3470,7 @@ def api_admin_add_product():
         pi = PharmacyInventory(
             pharmacy_id=ph.id,
             product_id=product.id,
-            stock_quantity=int(data.get("initial_stock", 50)),
+            stock_quantity=initial_stock,
             reserved_quantity=0,
             unit_price=selling_price,
             is_available=True,
@@ -2941,8 +3511,17 @@ def api_admin_update_product(product_id):
         prod.generic_name = data["generic_name"].strip()
     if "category" in data:
         prod.category = data["category"].strip()
-    if "selling_price" in data:
-        prod.selling_price = float(data["selling_price"])
+    if "selling_price" in data or "price" in data:
+        new_price = float(data.get("selling_price", data.get("price")))
+        prod.selling_price = new_price
+        for inv in prod.inventories:
+            inv.unit_price = new_price
+    if "stock" in data or "initial_stock" in data:
+        new_stock = max(0, int(data.get("stock", data.get("initial_stock"))))
+        if prod.inventories:
+            prod.inventories[0].stock_quantity = new_stock
+            for extra_inv in prod.inventories[1:]:
+                extra_inv.stock_quantity = 0
     if "base_mrp" in data:
         prod.base_mrp = float(data["base_mrp"])
     if "is_prescription_required" in data:
@@ -3072,6 +3651,8 @@ def api_ai_chat():
         user_lng=user_lng,
         locality=locality
     )
+    if isinstance(result, dict):
+        result["success"] = True
     return jsonify(result)
 
 # -----------------------------------------------------------------------------
@@ -3282,6 +3863,28 @@ def api_get_medical_report(report_id):
         "report": report.to_dict()
     })
 
+@app.route("/api/reports/<int:report_id>/reanalyze", methods=["POST"])
+@login_required
+def api_reanalyze_medical_report(report_id):
+    """Re-extracts text and re-parses clinical biomarkers for an existing report."""
+    resp, code = reanalyze_report_by_id(
+        report_id=report_id,
+        user_id=session["user_id"],
+        is_admin=(session.get("user_role") == "admin")
+    )
+    return jsonify(resp), code
+
+@app.route("/api/reports/<int:report_id>", methods=["DELETE"])
+@login_required
+def api_delete_medical_report(report_id):
+    """Deletes an uploaded medical report and its stored file."""
+    resp, code = delete_report_by_id(
+        report_id=report_id,
+        user_id=session["user_id"],
+        is_admin=(session.get("user_role") == "admin")
+    )
+    return jsonify(resp), code
+
 @app.route("/reports/file/<int:report_id>")
 @login_required
 def view_report_file(report_id):
@@ -3300,11 +3903,43 @@ def view_report_file(report_id):
 
     return send_file(report.file_path, download_name=report.file_name)
 
-@app.route("/api/reports/compare", methods=["GET"])
+@app.route("/api/reports/compare", methods=["GET", "POST"])
+@csrf.exempt
 @login_required
 def api_compare_reports():
-    """Returns historical time-series trends for a specific lab marker."""
-    user_id = session["user_id"]
+    """Unified report comparison API. Supports comparing two reports or querying historical biomarker trends."""
+    user_id = session.get("user_id")
+    
+    # Check if comparing two reports
+    report_ids_param = request.args.get("report_ids")
+    rep1 = None
+    rep2 = None
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        rep1 = data.get("report_id_1")
+        rep2 = data.get("report_id_2")
+        if not rep1 and data.get("report_ids"):
+            r_ids = data.get("report_ids")
+            if isinstance(r_ids, list) and len(r_ids) >= 2:
+                rep1, rep2 = r_ids[0], r_ids[1]
+            elif isinstance(r_ids, list) and len(r_ids) == 1:
+                rep1 = rep2 = r_ids[0]
+    elif report_ids_param:
+        parts = [p.strip() for p in report_ids_param.split(",") if p.strip()]
+        if len(parts) >= 2:
+            rep1, rep2 = parts[0], parts[1]
+        elif len(parts) == 1:
+            rep1 = rep2 = parts[0]
+
+    if rep1 and rep2:
+        try:
+            from services.timeline_service import compare_medical_reports
+            result, status = compare_medical_reports(user_id=user_id, report_id_1=int(rep1), report_id_2=int(rep2))
+            return jsonify(result), status
+        except Exception as e:
+            return jsonify({"success": False, "error": str(e)}), 400
+
+    # Otherwise return historical time-series trends
     test_name = request.args.get("test_name", "Hemoglobin")
     fam_id = request.args.get("family_member_id")
     try:
@@ -3760,6 +4395,750 @@ def api_get_health_history():
     })
 
 
+
+# =============================================================================
+# MediNear AI 2.0: Tech Fest Upgrade Routes & APIs
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. AI Prescription Scanner Routes
+# -----------------------------------------------------------------------------
+@app.route("/prescription-scanner", endpoint="prescription_scanner")
+@app.route("/prescription-scanner", endpoint="prescription_scanner_view")
+@login_required
+def prescription_scanner():
+    """AI Prescription Scanner Page: OCR extraction and structured reminder sync."""
+    user_id = session.get("user_id")
+    family_members = FamilyMember.query.filter_by(primary_user_id=user_id).all()
+    recent_scans = ScannedPrescription.query.filter_by(user_id=user_id).order_by(ScannedPrescription.created_at.desc()).limit(10).all()
+    return render_template(
+        "prescription_scanner.html",
+        active_page="prescription_scanner",
+        family_members=family_members,
+        recent_scans=recent_scans,
+        prescriptions=recent_scans
+    )
+
+
+@app.route("/api/prescriptions/scan", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_scan_prescription():
+    """Uploads and runs OCR extraction on a medical prescription."""
+    user_id = session.get("user_id")
+    file_obj = request.files.get("prescription_file") or request.files.get("file")
+    if not file_obj or not file_obj.filename:
+        return jsonify({"success": False, "message": "No file uploaded."}), 400
+    family_member_id = request.form.get("family_member_id")
+    notes = request.form.get("notes")
+
+    try:
+        family_member_id = int(family_member_id) if family_member_id else None
+    except ValueError:
+        family_member_id = None
+
+    result, status = process_prescription_upload(
+        user_id=user_id,
+        file_storage=file_obj,
+        family_member_id=family_member_id,
+        notes=notes
+    )
+    if isinstance(result, dict) and "prescription" in result and "id" in result["prescription"]:
+        result["prescription_id"] = result["prescription"]["id"]
+    return jsonify(result), status
+
+
+@app.route("/api/prescriptions/<int:scan_id>/confirm-sync", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_confirm_and_sync_prescription(scan_id):
+    """Syncs confirmed scanned medicines to the smart medicine reminder module."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+    confirmed_meds = data.get("medicines") or data.get("items") or []
+
+    result, status = sync_prescription_to_reminders(
+        user_id=user_id,
+        scanned_prescription_id=scan_id,
+        confirmed_medicines=confirmed_meds
+    )
+    return jsonify(result), status
+
+
+@app.route("/api/prescriptions/<int:scan_id>", methods=["GET"])
+@login_required
+def api_get_scanned_prescription(scan_id):
+    """Retrieves details of a scanned prescription."""
+    user_id = session.get("user_id")
+    rx = ScannedPrescription.query.filter_by(id=scan_id, user_id=user_id).first()
+    if not rx:
+        return jsonify({"success": False, "message": "Prescription not found."}), 404
+    return jsonify({"success": True, "prescription": rx.to_dict()})
+
+
+# -----------------------------------------------------------------------------
+# 2. Smart Health Timeline & AI Report Comparison Routes
+# -----------------------------------------------------------------------------
+@app.route("/health-timeline", endpoint="health_timeline")
+@app.route("/health-timeline", endpoint="health_timeline_view")
+@login_required
+def health_timeline():
+    """Interactive Smart Health Timeline and Longitudinal AI Report Comparator."""
+    user_id = session.get("user_id")
+    family_members = FamilyMember.query.filter_by(primary_user_id=user_id).all()
+    reports = MedicalReport.query.filter_by(user_id=user_id).order_by(MedicalReport.created_at.desc()).all()
+    latest_measurements = HealthMeasurement.query.filter_by(user_id=user_id).order_by(HealthMeasurement.recorded_at.desc()).limit(6).all()
+    timeline_data = get_patient_health_timeline(user_id=user_id)
+    return render_template(
+        "health_timeline.html",
+        active_page="health_timeline",
+        family_members=family_members,
+        reports=reports,
+        latest_measurements=latest_measurements,
+        vitals=latest_measurements,
+        timeline=timeline_data
+    )
+
+
+@app.route("/api/health-timeline", methods=["GET"])
+@login_required
+def api_get_health_timeline():
+    """Returns aggregated chronological health timeline events."""
+    user_id = session.get("user_id")
+    filter_range = request.args.get("range", "all")
+    category = request.args.get("category", "all")
+    family_member_id = request.args.get("family_member_id")
+
+    try:
+        family_member_id = int(family_member_id) if family_member_id else None
+    except ValueError:
+        family_member_id = None
+
+    data = get_patient_health_timeline(
+        user_id=user_id,
+        family_member_id=family_member_id,
+        filter_range=filter_range,
+        category=category
+    )
+    return jsonify(data)
+
+
+@app.route("/api/health-vitals/log", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_log_health_vital():
+    """Logs numeric vital signs (Blood Pressure, Sugar, SpO2, Temp, etc.). Supports batch and single entry."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or request.form.to_dict()
+    notes = data.get("notes")
+    family_member_id = data.get("family_member_id")
+
+    try:
+        family_member_id = int(family_member_id) if family_member_id else None
+    except (ValueError, TypeError):
+        family_member_id = None
+
+    # Check for multi-field vitals submission (e.g. from modal)
+    vital_mappings = [
+        ("systolic_bp", "Blood Pressure Systolic", "mmHg"),
+        ("diastolic_bp", "Blood Pressure Diastolic", "mmHg"),
+        ("blood_sugar", "Blood Glucose", "mg/dL"),
+        ("heart_rate", "Heart Rate", "bpm"),
+        ("oxygen_saturation", "Oxygen Saturation", "%"),
+        ("temperature", "Body Temperature", "°F"),
+        ("weight_kg", "Body Weight", "kg")
+    ]
+
+    logged_count = 0
+    for key, name, unit in vital_mappings:
+        if key in data and data[key] is not None and str(data[key]).strip() != "":
+            try:
+                v = float(data[key])
+                log_health_vital(
+                    user_id=user_id,
+                    parameter_name=name,
+                    value=v,
+                    unit=unit,
+                    notes=notes,
+                    family_member_id=family_member_id
+                )
+                logged_count += 1
+            except (ValueError, TypeError):
+                pass
+
+    if logged_count > 0:
+        return jsonify({
+            "success": True,
+            "message": f"Successfully recorded {logged_count} vital parameter(s).",
+            "count": logged_count
+        }), 201
+
+    # Single parameter fallback
+    param_name = data.get("parameter_name")
+    val_raw = data.get("value")
+    unit = data.get("unit")
+
+    try:
+        value = float(val_raw)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "A valid numeric vital value is required."}), 400
+
+    result, status = log_health_vital(
+        user_id=user_id,
+        parameter_name=param_name,
+        value=value,
+        unit=unit,
+        notes=notes,
+        family_member_id=family_member_id
+    )
+    return jsonify(result), status
+
+
+
+
+
+# -----------------------------------------------------------------------------
+# 3. Emergency SOS & Medical Card Routes
+# -----------------------------------------------------------------------------
+@app.route("/api/emergency-sos/trigger", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_trigger_sos():
+    """Triggers an Emergency SOS alert, locates nearest trauma hospitals, and snapshots medical card."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+
+    lat = data.get("latitude")
+    lng = data.get("longitude")
+    locality = data.get("locality")
+    emergency_type = data.get("emergency_type", "Acute Medical Emergency")
+
+    try:
+        lat = float(lat) if lat is not None else None
+        lng = float(lng) if lng is not None else None
+    except (TypeError, ValueError):
+        lat, lng = None, None
+
+    result, status = trigger_emergency_sos(
+        user_id=user_id,
+        lat=lat,
+        lng=lng,
+        locality=locality,
+        emergency_type=emergency_type
+    )
+    if isinstance(result, dict):
+        result["hospitals"] = result.get("nearest_hospitals", [])
+        result["medical_id"] = result.get("emergency_card", {})
+    return jsonify(result), status
+
+
+@app.route("/api/emergency-sos/medical-card", methods=["GET"])
+@login_required
+def api_get_emergency_card():
+    """Returns the patient's Emergency Medical ID Card."""
+    user_id = session.get("user_id")
+    card_data = get_emergency_medical_card(user_id)
+    inner_card = card_data.get("emergency_card", card_data)
+    return jsonify({
+        "success": True,
+        "card": inner_card,
+        "emergency_card": inner_card,
+        **inner_card
+    })
+
+
+@app.route("/api/emergency-contacts", methods=["GET", "POST"])
+@login_required
+def api_emergency_contacts():
+    """List or add saved emergency contacts for the authenticated user."""
+    user_id = session.get("user_id")
+    if request.method == "GET":
+        return jsonify({"success": True, "contacts": list_emergency_contacts(user_id)})
+
+    data = request.get_json(silent=True) or {}
+    res, status = add_emergency_contact(
+        user_id=user_id,
+        name=data.get("name", ""),
+        phone=data.get("phone", ""),
+        relationship=data.get("relationship", "Family"),
+        is_primary=bool(data.get("is_primary", False))
+    )
+    return jsonify(res), status
+
+
+@app.route("/api/emergency-contacts/<int:contact_id>", methods=["PUT", "POST", "DELETE"])
+@login_required
+def api_emergency_contact_detail(contact_id):
+    """Edit or remove a saved emergency contact owned by the authenticated user."""
+    user_id = session.get("user_id")
+    if request.method == "DELETE":
+        res, status = delete_emergency_contact(user_id, contact_id)
+        return jsonify(res), status
+
+    data = request.get_json(silent=True) or {}
+    res, status = update_emergency_contact(
+        user_id=user_id,
+        contact_id=contact_id,
+        name=data.get("name"),
+        phone=data.get("phone"),
+        relationship=data.get("relationship"),
+        is_primary=data.get("is_primary")
+    )
+    return jsonify(res), status
+
+
+# -----------------------------------------------------------------------------
+# 4. Preventive Health & Wellness Dashboard Routes
+# -----------------------------------------------------------------------------
+@app.route("/wellness", endpoint="wellness")
+@app.route("/wellness", endpoint="wellness_view")
+@app.route("/wellness", endpoint="wellness_dashboard")
+@login_required
+def wellness_dashboard():
+    """Preventive Health & Daily Wellness Dashboard."""
+    user_id = session.get("user_id")
+    today_log = get_or_create_today_wellness(user_id)
+    screenings = get_user_preventive_screenings(user_id)
+    score = today_log.calculate_wellness_score()
+    return render_template(
+        "wellness_dashboard.html",
+        active_page="wellness",
+        wellness=today_log.to_dict(),
+        today_log=today_log,
+        score=score,
+        screenings=screenings
+    )
+
+
+@app.route("/api/wellness/today", methods=["GET"])
+@login_required
+def api_get_wellness_today():
+    """Returns today's wellness habits and score breakdown."""
+    user_id = session.get("user_id")
+    log = get_or_create_today_wellness(user_id)
+    return jsonify({"success": True, "wellness": log.to_dict()})
+
+
+@app.route("/api/wellness/update", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_update_wellness():
+    """Updates today's hydration, sleep, exercise, steps, or mood."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+
+    water_delta = data.get("water_delta_ml")
+    if water_delta is None and "water_ml" in data:
+        current_log = get_or_create_today_wellness(user_id)
+        water_delta = int(data.get("water_ml")) - current_log.water_intake_ml
+
+    sleep = data.get("sleep_hours")
+    activity = data.get("activity_minutes")
+    steps = data.get("steps") if data.get("steps") is not None else data.get("steps_count")
+    mood = data.get("mood")
+    notes = data.get("notes")
+
+    result, status = update_wellness_log(
+        user_id=user_id,
+        water_delta_ml=int(water_delta) if water_delta is not None else None,
+        sleep_hours=float(sleep) if sleep is not None else None,
+        activity_minutes=int(activity) if activity is not None else None,
+        steps=int(steps) if steps is not None else None,
+        mood=mood,
+        notes=notes
+    )
+    if isinstance(result, dict):
+        score_val = result.get("wellness_score") or (result.get("log") or {}).get("wellness_score", 75)
+        cat = "Excellent" if score_val >= 80 else "Good" if score_val >= 60 else "Needs Attention"
+        cat_class = "success" if score_val >= 80 else "primary" if score_val >= 60 else "warning"
+        result["score"] = {
+            "overall_score": score_val,
+            "category": cat,
+            "category_class": cat_class,
+            "dynamic_tip": (
+                "Outstanding habits! You are meeting optimal hydration, sleep, and activity benchmarks."
+                if score_val >= 80 else
+                "Great progress! Try to increase your water intake and complete 30+ minutes of brisk walking."
+            )
+        }
+    return jsonify(result), status
+
+
+@app.route("/api/wellness/screenings", methods=["GET"])
+@login_required
+def api_get_screenings():
+    """Returns the patient's preventive health screenings."""
+    user_id = session.get("user_id")
+    screenings = get_user_preventive_screenings(user_id)
+    return jsonify({"success": True, "screenings": screenings})
+
+
+@app.route("/api/wellness/screenings/<int:screening_id>/complete", methods=["POST"])
+@csrf.exempt
+@login_required
+def api_complete_screening(screening_id):
+    """Marks a preventive screening completed and schedules next due date."""
+    user_id = session.get("user_id")
+    result, status = mark_screening_completed(user_id, screening_id)
+    return jsonify(result), status
+
+
+# -----------------------------------------------------------------------------
+# 5. Smart Doctor Matching Route Upgrade
+# -----------------------------------------------------------------------------
+@app.route("/api/doctors/smart-match", methods=["GET", "POST"])
+@csrf.exempt
+def api_smart_doctor_match():
+    """Intelligently matches and ranks doctors with explainable recommendation badges."""
+    data = request.get_json(silent=True) or request.args.to_dict()
+    query_text = data.get("query") or data.get("q")
+    specialty = data.get("specialty")
+    locality = data.get("locality")
+    max_fee = data.get("max_fee")
+    language = data.get("language")
+    user_lat = data.get("lat")
+    user_lng = data.get("lng")
+
+    try:
+        max_fee = int(max_fee) if max_fee else None
+    except ValueError:
+        max_fee = None
+
+    try:
+        user_lat = float(user_lat) if user_lat else None
+        user_lng = float(user_lng) if user_lng else None
+    except ValueError:
+        user_lat, user_lng = None, None
+
+    ranked_doctors = match_doctors_smart(
+        query_text=query_text,
+        specialty_filter=specialty,
+        locality_filter=locality,
+        max_fee=max_fee,
+        preferred_language=language,
+        user_lat=user_lat,
+        user_lng=user_lng,
+        limit=20
+    )
+    return jsonify({"success": True, "count": len(ranked_doctors), "doctors": ranked_doctors})
+
+
+# -----------------------------------------------------------------------------
+# 6. Razorpay Test Payment Integration Endpoints
+# -----------------------------------------------------------------------------
+@app.route("/api/payment/create-order", methods=["POST"])
+@limiter.limit("30 per minute")
+@login_required
+def api_payment_create_order():
+    """Creates local PAYMENT_PENDING order and Razorpay Test Mode order with server-side totals."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+    res, status = create_razorpay_checkout_order(user_id=user_id, data=data)
+    return jsonify(res), status
+
+
+@app.route("/api/payment/verify", methods=["POST"])
+@limiter.limit("30 per minute")
+@login_required
+def api_payment_verify():
+    """Verifies Razorpay signature, checks captured status/amount/INR currency, and confirms order."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+    res, status = verify_razorpay_payment(user_id=user_id, data=data)
+    return jsonify(res), status
+
+
+@app.route("/api/payment/failure", methods=["POST"])
+@limiter.limit("30 per minute")
+@login_required
+def api_payment_failure():
+    """Handles cancelled or failed Razorpay checkout: preserves cart and releases reserved stock."""
+    user_id = session.get("user_id")
+    data = request.get_json(silent=True) or {}
+    res, status = handle_razorpay_failure_or_cancel(user_id=user_id, data=data)
+    return jsonify(res), status
+
+
+@app.route("/api/payment/webhook", methods=["POST"])
+@csrf.exempt
+@limiter.limit("60 per minute")
+def api_razorpay_webhook():
+    """Official Razorpay Webhook endpoint with HMAC signature verification and idempotency."""
+    raw_body = request.get_data(as_text=True) or ""
+    signature = request.headers.get("X-Razorpay-Signature", "")
+    event_id = request.headers.get("X-Razorpay-Event-Id")
+    res, status = process_razorpay_webhook(raw_body=raw_body, signature=signature, event_id_header=event_id)
+    return jsonify(res), status
+
+
+# -----------------------------------------------------------------------------
+# WHATSAPP & SMS PATIENT COMMUNICATION ENGINE APIS, WEBHOOKS & ADMIN CENTER
+# -----------------------------------------------------------------------------
+@app.route("/api/notifications/preferences", methods=["GET", "POST"])
+@login_required
+def api_notification_preferences():
+    """Returns or updates the authenticated patient's WhatsApp/SMS notification preferences and consent."""
+    user_id = session["user_id"]
+    user = db.session.get(User, user_id)
+    pref = get_or_create_preference(
+        user_id,
+        default_phone=user.phone if user else None,
+        auto_consent_if_none=False,
+    )
+
+    if request.method == "GET":
+        return jsonify({"success": True, "preferences": pref.to_dict()})
+
+    data = request.get_json(silent=True) or {}
+    raw_phone = data.get("verified_phone") if "verified_phone" in data else data.get("phone_number")
+    if raw_phone is not None:
+        cleaned = normalize_phone(raw_phone)
+        if cleaned:
+            pref.verified_phone = cleaned
+            if user and not user.phone:
+                user.phone = cleaned
+
+    bool_fields = [
+        "whatsapp_enabled",
+        "sms_enabled",
+        "sms_fallback_enabled",
+        "in_app_enabled",
+        "appointment_reminders",
+        "medicine_reminders",
+        "order_updates",
+        "report_updates",
+    ]
+    for field in bool_fields:
+        if field in data:
+            setattr(pref, field, bool(data[field]))
+
+    if "consent_given" in data:
+        new_consent = bool(data["consent_given"])
+        pref.consent_given = new_consent
+        if new_consent:
+            pref.consent_timestamp = get_utc_now()
+            pref.consent_source = data.get("consent_source") or "dashboard_settings"
+            pref.opted_out_at = None
+        else:
+            pref.opted_out_at = get_utc_now()
+            pref.consent_source = "dashboard_opt_out"
+
+    pref.updated_at = get_utc_now()
+    db.session.commit()
+    return jsonify({"success": True, "message": "Notification preferences saved.", "preferences": pref.to_dict()})
+
+
+@app.route("/api/notifications/history", methods=["GET"])
+@login_required
+def api_notification_history():
+    """Returns the authenticated patient's recent WhatsApp/SMS/in-app delivery logs."""
+    user_id = session["user_id"]
+    limit = min(int(request.args.get("limit", 30) or 30), 100)
+    logs = (
+        MessageLog.query.filter_by(user_id=user_id)
+        .order_by(MessageLog.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return jsonify({
+        "success": True,
+        "logs": [log.to_dict() for log in logs],
+    })
+
+
+@app.route("/api/webhooks/whatsapp", methods=["GET", "POST"])
+@csrf.exempt
+@limiter.limit("120 per minute")
+def api_whatsapp_webhook():
+    """
+    Meta WhatsApp Cloud API & Twilio WhatsApp Webhook:
+    - GET: Hub verification challenge (hub.verify_token).
+    - POST: Verifies HMAC-SHA256 X-Hub-Signature-256 when configured, updates MessageLog status,
+      and processes STOP / UNSUBSCRIBE opt-out keywords automatically.
+    """
+    if request.method == "GET":
+        mode = request.args.get("hub.mode")
+        token = request.args.get("hub.verify_token")
+        challenge = request.args.get("hub.challenge", "")
+        expected = os.environ.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "medinear-wa-verify-token")
+        if mode == "subscribe" and token and hmac.compare_digest(token, expected):
+            return challenge, 200
+        return jsonify({"success": False, "message": "Webhook verification failed."}), 403
+
+    raw_body = request.get_data() or b""
+    sig = request.headers.get("X-Hub-Signature-256", "")
+    if not verify_whatsapp_webhook_signature(raw_body, sig):
+        return jsonify({"success": False, "message": "Invalid webhook signature."}), 403
+
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = request.form.to_dict() if request.form else {}
+
+    updated_logs = 0
+    opt_outs = 0
+
+    def _apply_opt_out(phone_raw: str, keyword: str):
+        nonlocal opt_outs
+        norm = normalize_phone(phone_raw)
+        if not norm:
+            return
+        kw = (keyword or "").strip().upper()
+        if kw in ("STOP", "UNSUBSCRIBE", "OPTOUT", "OPT OUT", "CANCEL"):
+            prefs = NotificationPreference.query.filter_by(verified_phone=norm).all()
+            for p in prefs:
+                p.consent_given = False
+                p.whatsapp_enabled = False
+                p.sms_enabled = False
+                p.opted_out_at = get_utc_now()
+                p.consent_source = "webhook_stop"
+                opt_outs += 1
+        elif kw in ("START", "SUBSCRIBE", "RESUME"):
+            prefs = NotificationPreference.query.filter_by(verified_phone=norm).all()
+            for p in prefs:
+                p.consent_given = True
+                p.whatsapp_enabled = True
+                p.opted_out_at = None
+                p.consent_timestamp = get_utc_now()
+                p.consent_source = "webhook_start"
+
+    if "MessageSid" in payload or "SmsStatus" in payload or "Body" in payload:
+        sid = payload.get("MessageSid") or payload.get("SmsSid")
+        st = (payload.get("MessageStatus") or payload.get("SmsStatus") or "").upper()
+        if sid and st:
+            log = MessageLog.query.filter_by(provider_message_id=sid).first()
+            if log:
+                log.delivery_status = "DELIVERED" if st in ("DELIVERED", "READ") else ("FAILED" if st in ("FAILED", "UNDELIVERED") else st)
+                log.updated_at = get_utc_now()
+                updated_logs += 1
+        if payload.get("Body") and payload.get("From"):
+            _apply_opt_out(str(payload["From"]).replace("whatsapp:", ""), payload["Body"])
+
+    for entry in (payload.get("entry") or []):
+        for change in (entry.get("changes") or []):
+            val = change.get("value") or {}
+            for st_obj in (val.get("statuses") or []):
+                mid = st_obj.get("id")
+                st = (st_obj.get("status") or "").upper()
+                if mid and st:
+                    log = MessageLog.query.filter_by(provider_message_id=mid).first()
+                    if log:
+                        log.delivery_status = "DELIVERED" if st in ("DELIVERED", "READ") else ("FAILED" if st == "FAILED" else "SENT")
+                        log.updated_at = get_utc_now()
+                        updated_logs += 1
+            for msg_obj in (val.get("messages") or []):
+                text_body = ((msg_obj.get("text") or {}).get("body") or "").strip()
+                sender_from = msg_obj.get("from") or ""
+                if text_body and sender_from:
+                    _apply_opt_out(sender_from, text_body)
+
+    db.session.commit()
+    return jsonify({"success": True, "updated_logs": updated_logs, "opt_outs_processed": opt_outs}), 200
+
+
+@app.route("/api/webhooks/sms", methods=["POST"])
+@csrf.exempt
+@limiter.limit("120 per minute")
+def api_sms_webhook():
+    """SMS gateway delivery receipt & STOP keyword callback endpoint."""
+    payload = request.get_json(silent=True) or request.form.to_dict() or {}
+    msg_id = payload.get("MessageSid") or payload.get("message_id")
+    status_val = (payload.get("MessageStatus") or payload.get("status") or "").upper()
+    body_text = (payload.get("Body") or payload.get("text") or "").strip().upper()
+    from_num = payload.get("From") or payload.get("phone") or ""
+
+    updated = 0
+    if msg_id and status_val:
+        log = MessageLog.query.filter_by(provider_message_id=msg_id).first()
+        if log:
+            log.delivery_status = "DELIVERED" if status_val in ("DELIVERED", "SENT_CONFIRMED") else ("FAILED" if status_val in ("FAILED", "UNDELIVERED") else status_val)
+            log.updated_at = get_utc_now()
+            updated += 1
+
+    opt_outs = 0
+    if body_text in ("STOP", "UNSUBSCRIBE", "OPTOUT") and from_num:
+        norm = normalize_phone(from_num)
+        if norm:
+            for p in NotificationPreference.query.filter_by(verified_phone=norm).all():
+                p.consent_given = False
+                p.sms_enabled = False
+                p.whatsapp_enabled = False
+                p.opted_out_at = get_utc_now()
+                p.consent_source = "sms_webhook_stop"
+                opt_outs += 1
+
+    db.session.commit()
+    return jsonify({"success": True, "updated": updated, "opt_outs_processed": opt_outs}), 200
+
+
+@app.route("/admin/notifications")
+@admin_required
+def admin_notifications_view():
+    """Admin Communication Center direct URL returning the Admin Console focused on Comms tab."""
+    return redirect(url_for("admin", tab="comms"))
+
+
+@app.route("/api/admin/notifications/summary", methods=["GET"])
+@admin_required
+def api_admin_notifications_summary():
+    """Admin API returning delivery stats, recent message logs, notification events, and templates."""
+    ensure_default_templates()
+    wa_cfg = get_whatsapp_config()
+    sms_cfg = get_sms_config()
+    stats = {
+        "total": MessageLog.query.count(),
+        "whatsapp": MessageLog.query.filter_by(channel="WHATSAPP").count(),
+        "sms": MessageLog.query.filter_by(channel="SMS").count(),
+        "in_app": MessageLog.query.filter_by(channel="IN_APP").count(),
+        "delivered": MessageLog.query.filter(MessageLog.delivery_status.in_(["SENT", "DELIVERED", "READ"])).count(),
+        "failed": MessageLog.query.filter_by(delivery_status="FAILED").count(),
+        "wa_provider": wa_cfg.get("provider"),
+        "wa_configured": bool(wa_cfg.get("is_configured")),
+        "sms_provider": sms_cfg.get("provider"),
+        "sms_configured": bool(sms_cfg.get("is_configured")),
+    }
+    logs = [l.to_dict() for l in MessageLog.query.order_by(MessageLog.created_at.desc()).limit(50).all()]
+    events = [e.to_dict() for e in NotificationEvent.query.order_by(NotificationEvent.created_at.desc()).limit(50).all()]
+    templates = [t.to_dict() for t in NotificationTemplate.query.order_by(NotificationTemplate.event_type.asc()).all()]
+    return jsonify({
+        "success": True,
+        "stats": stats,
+        "logs": logs,
+        "events": events,
+        "templates": templates,
+    })
+
+
+@app.route("/api/admin/notifications/retry/<int:log_id>", methods=["POST"])
+@admin_required
+def api_admin_retry_notification(log_id):
+    """Admin endpoint to manually retry a failed WhatsApp/SMS MessageLog."""
+    res, code = retry_failed_log(log_id)
+    return jsonify(res), code
+
+
+@app.route("/api/admin/notifications/templates/<int:tpl_id>/update", methods=["POST"])
+@admin_required
+def api_admin_update_notification_template(tpl_id):
+    """Admin endpoint to customize WhatsApp/SMS template body, template name, or active state."""
+    tpl = db.session.get(NotificationTemplate, tpl_id)
+    if not tpl:
+        return jsonify({"success": False, "message": "Notification template not found."}), 404
+
+    data = request.get_json(silent=True) or {}
+    if "whatsapp_template_name" in data:
+        tpl.whatsapp_template_name = (data["whatsapp_template_name"] or "").strip() or tpl.whatsapp_template_name
+    if "title_template" in data:
+        tpl.title_template = (data["title_template"] or "").strip() or tpl.title_template
+    if "sms_template_text" in data:
+        tpl.sms_template_text = (data["sms_template_text"] or "").strip() or tpl.sms_template_text
+    if "is_active" in data:
+        tpl.is_active = bool(data["is_active"])
+    tpl.updated_at = get_utc_now()
+    db.session.commit()
+
+    return jsonify({"success": True, "message": "Template updated.", "template": tpl.to_dict()})
+
+
 # -----------------------------------------------------------------------------
 # CSRF Error Handler
 # -----------------------------------------------------------------------------
@@ -3775,11 +5154,12 @@ def handle_csrf_error(e):
 # -----------------------------------------------------------------------------
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
+    debug_mode = os.environ.get("FLASK_DEBUG", "1") == "1"
     print("=======================================================")
-    print(" MediNear AI 3.0 — Hyperlocal Healthcare Super App")
+    print(" MediNear AI — Smart Healthcare Ecosystem")
     print(" Location Engine: Siliguri, West Bengal, India")
     print(" SQLite Database: instance/medinear.db")
     print(f" Serving live at: http://127.0.0.1:{port}")
     print("=======================================================")
-    socketio.run(app, host="0.0.0.0", port=port, debug=True, allow_unsafe_werkzeug=True)
+    socketio.run(app, host="0.0.0.0", port=port, debug=debug_mode, use_reloader=False, allow_unsafe_werkzeug=True)
 

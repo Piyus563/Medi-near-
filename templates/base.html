@@ -33,6 +33,8 @@
 
   <!-- MediNear Core CSS -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <!-- MediNear 2.0 AI Ecosystem CSS -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/medinear_v2.css') }}">
   {% block extra_css %}{% endblock %}
 </head>
 <body>
@@ -41,9 +43,9 @@
   <div class="top-utility-bar text-white py-1 px-3">
     <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2">
       <div class="d-flex align-items-center gap-2">
-        <span class="badge bg-danger text-uppercase px-2 py-1 emergency-pulse-badge">
-          <i class="bi bi-telephone-plus-fill me-1"></i> 24x7 Emergency
-        </span>
+        <button type="button" class="btn btn-danger btn-sm text-uppercase px-2 py-0 fw-bold border-0 trigger-sos-btn" id="topBarSosBtn" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+          <i class="bi bi-broadcast me-1"></i> SOS Trigger
+        </button>
         <span class="emergency-text small">
           Ambulance: <a href="tel:108" class="text-warning fw-bold text-decoration-none">108</a>
           <span class="mx-1 text-white-50">&bull;</span>
@@ -52,11 +54,11 @@
       </div>
       <div class="d-flex align-items-center gap-3 text-white-50 small">
         <div class="top-location-btn d-flex align-items-center gap-1 text-white" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#changeLocationModal" title="Change Location in Siliguri">
-          <i class="bi bi-geo-alt-fill text-danger"></i>
+          <i data-lucide="map-pin" class="text-danger"></i>
           <span class="current-location-text fw-medium" style="font-size: 0.8rem;">Sevoke Road, Siliguri</span>
           <span class="badge bg-white text-dark bg-opacity-25 ms-1" style="font-size: 0.65rem;">Change</span>
         </div>
-        <span class="d-none d-lg-inline text-white-50"><i class="bi bi-shield-check text-success me-1"></i> 100% Verified Providers</span>
+        <span class="d-none d-lg-inline text-white-50"><i data-lucide="shield-check" class="text-success me-1"></i> 100% Verified Providers</span>
       </div>
     </div>
   </div>
@@ -107,28 +109,28 @@
         <ul class="navbar-nav mx-auto mb-2 mb-xl-0 align-items-xl-center gap-xl-1">
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'home' %}active{% endif %}" href="{{ url_for('index') }}">
-              <i class="bi bi-house-door me-1"></i> Home
+              <i data-lucide="home" class="me-1"></i> Home
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'medicines' %}active{% endif %}" href="{{ url_for('medicines') }}">
-              <i class="bi bi-capsule text-success me-1"></i> Medicines
+              <i data-lucide="pill" class="text-success me-1"></i> Medicines
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'doctors' %}active{% endif %}" href="{{ url_for('doctors') }}">
-              <i class="bi bi-person-badge text-primary me-1"></i> Doctors
+              <i data-lucide="stethoscope" class="text-primary me-1"></i> Doctors
             </a>
           </li>
           <li class="nav-item">
             <a class="nav-link {% if active_page == 'lab_tests' %}active{% endif %}" href="{{ url_for('lab_tests') }}">
-              <i class="bi bi-clipboard2-pulse text-info me-1"></i> Lab Tests
+              <i data-lucide="flask-conical" class="text-info me-1"></i> Lab Tests
             </a>
           </li>
           <!-- Explore Dropdown (Hospitals, Pharmacies, AI Triage) -->
           <li class="nav-item dropdown">
             <a class="nav-link dropdown-toggle {% if active_page in ['hospitals', 'pharmacies', 'ai_assistant'] %}active{% endif %}" href="#" id="navExploreDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-              <i class="bi bi-grid text-secondary me-1"></i> Explore
+              <i data-lucide="layout-grid" class="text-secondary me-1"></i> Explore
             </a>
             <ul class="dropdown-menu shadow-lg border-0 rounded-3 mt-1" aria-labelledby="navExploreDropdown">
               <li><a class="dropdown-item py-2 fw-medium" href="{{ url_for('hospitals') }}"><i class="bi bi-hospital text-danger me-2"></i> Hospitals &amp; Clinics</a></li>
@@ -139,19 +141,23 @@
           </li>
           <!-- MY HEALTH HUB (Highlighted AI Ecosystem Pill) -->
           <li class="nav-item dropdown ms-xl-1">
-            <a class="nav-link dropdown-toggle health-hub-nav-pill {% if active_page == 'health_hub' %}active{% endif %}" href="{{ url_for('health_hub_view') }}" id="navHealthHubDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <a class="nav-link dropdown-toggle health-hub-nav-pill {% if active_page in ['health_hub', 'prescriptions', 'timeline', 'wellness'] %}active{% endif %}" href="{{ url_for('health_hub_view') }}" id="navHealthHubDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
               <i class="bi bi-heart-pulse-fill text-danger me-1"></i>
               <span>My Health Hub</span>
-              <span class="badge bg-danger rounded-pill ms-1" style="font-size: 0.65rem;">AI 5.0</span>
+              <span class="badge bg-danger rounded-pill ms-1" style="font-size: 0.65rem;">AI 2.0</span>
             </a>
             <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-4 mt-2 p-2 health-hub-dropdown-menu" aria-labelledby="navHealthHubDropdown">
               <li class="px-3 py-2 border-bottom bg-light rounded-top-3 mb-1">
                 <div class="fw-bold text-dark d-flex align-items-center justify-content-between">
                   <span>AI Healthcare Ecosystem</span>
-                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">6 Modules</span>
+                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">MediNear 2.0</span>
                 </div>
                 <small class="text-muted" style="font-size: 0.78rem;">Smart clinical companion &amp; telehealth</small>
               </li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('prescription_scanner_view') }}"><i class="bi bi-file-earmark-medical text-primary me-2"></i> AI Prescription Scanner</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_timeline_view') }}"><i class="bi bi-clock-history text-info me-2"></i> Smart Health Timeline</a></li>
+              <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('wellness_view') }}"><i class="bi bi-heart-pulse text-success me-2"></i> Preventive Wellness</a></li>
+              <li><hr class="dropdown-divider my-1"></li>
               <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='companion') }}"><i class="bi bi-robot text-primary me-2"></i> 1. My Health AI Companion</a></li>
               <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='reports') }}"><i class="bi bi-file-earmark-medical text-info me-2"></i> 2. Medical Report Analyzer</a></li>
               <li><a class="dropdown-item py-2 fw-semibold rounded-2" href="{{ url_for('health_hub_view', tab='family') }}"><i class="bi bi-people text-success me-2"></i> 3. Family Health Management</a></li>
@@ -208,7 +214,10 @@
                   </span>
                 </li>
                 <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('health_hub_view') }}"><i class="bi bi-heart-pulse-fill text-danger me-2"></i> My Health Hub</a></li>
-                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2 text-primary me-2"></i> Patient Dashboard</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('prescription_scanner_view') }}"><i class="bi bi-file-earmark-medical text-primary me-2"></i> Prescription Scanner</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('health_timeline_view') }}"><i class="bi bi-clock-history text-info me-2"></i> Smart Health Timeline</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('wellness_view') }}"><i class="bi bi-heart-pulse text-success me-2"></i> Preventive Wellness</a></li>
+                <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2 text-secondary me-2"></i> Patient Dashboard</a></li>
                 <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('dashboard') }}#appointmentsList"><i class="bi bi-calendar2-check text-success me-2"></i> Appointments</a></li>
                 <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('prescriptions_view') }}"><i class="bi bi-file-earmark-medical text-info me-2"></i> My Prescriptions</a></li>
                 <li><a class="dropdown-item py-2 fw-medium rounded-2" href="{{ url_for('orders_list') }}"><i class="bi bi-bag-check text-warning me-2"></i> Medicine Orders</a></li>
@@ -310,7 +319,7 @@
             Designed for BTech CSE (AI/ML) Major Project &amp; Digital Health Startup Prototype.
           </p>
           <div class="p-2 rounded bg-white bg-opacity-10 border border-white border-opacity-10 text-white-50" style="font-size: 0.78rem;">
-            <i class="bi bi-shield-lock-fill text-success"></i> Strict HIPAA/DISHA guidelines compliant design. Zero fake persistance in unverified demo mode.
+            <i class="bi bi-shield-lock-fill text-success"></i> Strict HIPAA/DISHA guidelines compliant design. Zero fake persistence in unverified demo mode.
           </div>
         </div>
       </div>
@@ -344,9 +353,23 @@
   <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script>
+    window.refreshLucideIcons = function() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+      window.refreshLucideIcons();
+    });
+  </script>
+
   <!-- MediNear Main Global Script -->
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
   {% block scripts %}{% endblock %}
+  {% block extra_js %}{% endblock %}
 
   <!-- Sticky Quick-Commerce Cart Summary Bar -->
   {% if cart_count and cart_count > 0 and active_page not in ['cart', 'checkout'] %}
@@ -377,6 +400,240 @@
 
   <!-- Location Selection Modal (Shared) -->
   {% include 'components/location_modal.html' %}
+
+  <!-- Floating 24/7 Emergency SOS Beacon Button -->
+  <button type="button" class="floating-sos-btn trigger-sos-btn" id="floatingSosBtn" title="24/7 Emergency SOS Dispatch (108 / 112)">
+    <i class="bi bi-shield-fill-exclamation fs-5"></i>
+    <span>EMERGENCY SOS</span>
+  </button>
+
+  <!-- Emergency SOS Trigger Modal -->
+  <div class="modal fade" id="emergencySosModal" tabindex="-1" aria-labelledby="emergencySosModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+        <!-- Screen 1: Explicit Confirmation Dialog (Never auto-triggers without user consent) -->
+        <div id="sosCountdownScreen" class="p-4 text-center">
+          <div class="badge bg-danger text-uppercase px-3 py-1 mb-2">
+            <i class="bi bi-shield-fill-exclamation me-1"></i> EMERGENCY SOS CONFIRMATION
+          </div>
+          <div class="alert alert-warning py-2 px-3 small fw-bold mb-3">
+            <i class="bi bi-info-circle-fill me-1"></i> DEMO MODE — No real emergency alert is being sent.
+          </div>
+          <h4 class="fw-bold text-danger mb-2">Open Emergency SOS Assistance?</h4>
+          <p class="text-muted small mb-3">
+            When you confirm, MediNear AI will request your browser location to prepare a map link, retrieve your Emergency Information Card &amp; saved contacts, and show direct call (112 / 108) and WhatsApp/SMS share actions.
+          </p>
+
+          <div class="alert alert-light border small text-start mb-4">
+            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>
+            <strong>Safety Disclaimer:</strong> This feature assists with emergency communication. It does not replace emergency services. Call <strong>112</strong> directly in any life-threatening emergency.
+          </div>
+
+          <div class="d-flex justify-content-center gap-3 flex-wrap">
+            <button type="button" class="btn btn-outline-secondary px-4 py-2 fw-semibold" id="btnCancelSos">
+              <i class="bi bi-x-circle me-1"></i> Cancel
+            </button>
+            <button type="button" class="btn btn-danger px-4 py-2 fw-bold" id="btnConfirmSosNow">
+              <i class="bi bi-shield-fill-exclamation me-1"></i> Confirm &amp; Open SOS Panel
+            </button>
+          </div>
+        </div>
+
+        <!-- Screen 2: SOS Active Panel (Location, Map Link, Contacts, 112 Call, WhatsApp/SMS Share, Medical Card) -->
+        <div id="sosActiveScreen" class="p-4 d-none" style="max-height: 85vh; overflow-y: auto;">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge bg-danger px-2 py-1"><i class="bi bi-broadcast"></i> SOS PANEL READY</span>
+              <h5 class="fw-bold text-dark mb-0">Emergency Assistance &amp; Sharing</h5>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel / Close</button>
+          </div>
+
+          <div class="alert alert-warning py-2 px-3 small mb-3">
+            <div><strong>DEMO MODE — No real emergency alert is being sent.</strong></div>
+            <div class="text-muted" style="font-size: 0.78rem;">This feature assists with emergency communication. It does not replace emergency services.</div>
+          </div>
+
+          <!-- Location & Map Link Status -->
+          <div class="border rounded-3 p-3 bg-light mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div>
+                <div class="fw-bold small text-dark"><i class="bi bi-geo-alt-fill text-danger me-1"></i> Current Location Status</div>
+                <div id="sosLocationStatusText" class="small text-muted">Requesting browser geolocation permission...</div>
+              </div>
+              <a id="sosMapLinkBtn" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary d-none">
+                <i class="bi bi-map-fill me-1"></i> Open Location on Map
+              </a>
+            </div>
+          </div>
+
+          <!-- Direct Emergency Call (112 / 108) & Share Actions -->
+          <div class="row g-2 mb-3">
+            <div class="col-sm-4 col-6">
+              <a href="tel:112" class="btn btn-danger w-100 py-2 fw-bold text-center">
+                <i class="bi bi-telephone-fill me-1"></i> Call 112 (India)
+              </a>
+            </div>
+            <div class="col-sm-4 col-6">
+              <a href="tel:108" class="btn btn-dark w-100 py-2 fw-bold text-center">
+                <i class="bi bi-truck me-1"></i> Call 108 Ambulance
+              </a>
+            </div>
+            <div class="col-sm-4 col-12 d-flex gap-1">
+              <a id="sosWhatsappShareBtn" href="#" target="_blank" rel="noopener" class="btn btn-success flex-fill py-2 fw-semibold" title="Share Emergency Info via WhatsApp">
+                <i class="bi bi-whatsapp"></i> WhatsApp
+              </a>
+              <a id="sosSmsShareBtn" href="#" class="btn btn-primary flex-fill py-2 fw-semibold" title="Share Emergency Info via SMS">
+                <i class="bi bi-chat-dots-fill"></i> SMS
+              </a>
+              <button type="button" id="sosCopyShareBtn" class="btn btn-outline-secondary py-2" title="Copy Emergency Info">
+                <i class="bi bi-clipboard"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Saved Emergency Contacts -->
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div class="fw-bold text-dark small"><i class="bi bi-person-lines-fill text-primary me-1"></i> Saved Emergency Contacts</div>
+              <a href="{{ url_for('dashboard') }}#emergencyContactsSection" class="small text-decoration-none">Manage Contacts</a>
+            </div>
+            <div id="sosContactsList" class="d-flex flex-column gap-2">
+              <div class="text-muted small">Loading saved contacts...</div>
+            </div>
+          </div>
+
+          <!-- Emergency Medical ID Card Snapshot -->
+          <div class="sos-medical-card-preview mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="badge bg-danger rounded-pill" style="font-size: 0.7rem;"><i class="bi bi-person-vcard"></i> EMERGENCY INFORMATION CARD</span>
+              <button type="button" class="btn btn-sm btn-outline-light py-0 px-2 small" data-bs-toggle="modal" data-bs-target="#emergencyMedicalCardModal">View Printable ID</button>
+            </div>
+            <div id="sosMedicalCardQuick"></div>
+          </div>
+
+          <!-- Nearest Siliguri Emergency Hospitals -->
+          <div>
+            <div class="fw-bold text-dark small mb-2"><i class="bi bi-hospital text-danger me-1"></i> Nearest 24/7 Emergency Hospitals</div>
+            <div id="sosHospitalsList" style="max-height: 180px; overflow-y: auto;">
+              <div class="text-center py-2 text-muted small"><span class="spinner-border spinner-border-sm me-1"></span> Locating nearest hospitals...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Standalone Emergency Medical ID Card Modal -->
+  <div class="modal fade" id="emergencyMedicalCardModal" tabindex="-1" aria-labelledby="emergencyMedicalCardModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+        <div class="modal-header bg-dark text-white border-0 py-3">
+          <h5 class="modal-title fw-bold" id="emergencyMedicalCardModalLabel">
+            <i class="bi bi-person-vcard text-danger me-2"></i> Emergency Medical ID Card
+          </h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-4 bg-light">
+          <div class="card border-0 shadow-sm rounded-3 p-3 bg-white mb-3">
+            <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+              <div>
+                <small class="text-muted d-block" style="font-size: 0.72rem;">PATIENT FULL NAME</small>
+                <strong class="fs-5 text-dark" id="medCardName">Patient</strong>
+              </div>
+              <span class="badge bg-danger fs-6" id="medCardBloodGroup">O+</span>
+            </div>
+            <div class="mb-2">
+              <small class="text-muted d-block" style="font-size: 0.72rem;">EMERGENCY CONTACT</small>
+              <strong class="text-dark" id="medCardEmergencyPhone">Primary Contact: 108</strong>
+            </div>
+            <div class="mb-2">
+              <small class="text-muted d-block" style="font-size: 0.72rem;">DRUG / FOOD ALLERGIES</small>
+              <span class="text-danger fw-semibold" id="medCardAllergies">None Reported</span>
+            </div>
+            <div class="mb-2">
+              <small class="text-muted d-block" style="font-size: 0.72rem;">CURRENT MEDICATIONS</small>
+              <span class="text-dark" id="medCardMeds">None</span>
+            </div>
+            <div>
+              <small class="text-muted d-block" style="font-size: 0.72rem;">CHRONIC HEALTH CONDITIONS</small>
+              <span class="text-dark" id="medCardConditions">None reported</span>
+            </div>
+          </div>
+          <div class="d-flex justify-content-between">
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
+              <i class="bi bi-printer me-1"></i> Print ID Card
+            </button>
+            <button type="button" class="btn btn-danger btn-sm" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Location & GPS Radius Modal -->
+  <div class="modal fade" id="changeLocationModal" tabindex="-1" aria-labelledby="changeLocationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+        <div class="modal-header bg-light border-bottom py-3 px-4">
+          <div class="d-flex align-items-center gap-2">
+            <span class="bg-primary-subtle text-primary rounded-circle d-inline-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
+              <i class="bi bi-geo-alt-fill"></i>
+            </span>
+            <div>
+              <h5 class="modal-title fw-bold mb-0" id="changeLocationModalLabel">Select Your Siliguri Location</h5>
+              <small class="text-muted">Personalize nearby doctors, hospitals &amp; express pharmacies</small>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-4">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 p-3 bg-light rounded-3 border">
+            <div>
+              <div class="small fw-semibold text-dark">Current Area: <span class="current-location-text text-primary">Sevoke Road, Siliguri</span></div>
+              <span id="locationStatusIndicator" class="badge bg-light text-muted border mt-1"><i class="bi bi-pin-map"></i> Siliguri (Manual)</span>
+            </div>
+            <button type="button" class="btn btn-primary-teal btn-sm btn-detect-location" id="modalDetectLocationBtn">
+              <i class="bi bi-crosshair"></i> Detect My Location
+            </button>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold small text-secondary text-uppercase">Popular Siliguri Localities</label>
+            <div class="d-flex flex-wrap gap-2">
+              {% for loc in siliguri_localities %}
+              <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill btn-locality-pill" data-locality="{{ loc.name }}">
+                <i class="bi bi-geo-alt me-1"></i>{{ loc.name }}
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="modalCustomLocalityInput" class="form-label fw-semibold small text-secondary text-uppercase">Or Enter Custom Area</label>
+            <div class="input-group input-group-sm">
+              <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+              <input type="text" id="modalCustomLocalityInput" class="form-control" placeholder="e.g. Deshbandhu Para, Babupara, Khalpara...">
+              <button type="button" class="btn btn-outline-teal" id="applyCustomLocalityBtn">Set Area</button>
+            </div>
+          </div>
+
+          <div>
+            <label for="modalRadiusSelector" class="form-label fw-semibold small text-secondary text-uppercase">Search Radius</label>
+            <select id="modalRadiusSelector" class="form-select form-select-sm radius-selector">
+              {% for r in radius_options %}
+              <option value="{{ r }}" {% if r == 10 %}selected{% endif %}>Within {{ r }} km</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer bg-light border-top px-4 py-2 d-flex justify-content-between">
+          <small class="text-muted">Saved locally in your browser</small>
+          <button type="button" class="btn btn-primary-teal btn-sm px-4" data-bs-dismiss="modal" id="applyModalLocationBtn">Apply &amp; Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Mobile Bottom Navigation Bar (Super App Convenience) -->
   <nav class="mobile-bottom-nav d-lg-none" id="mobileBottomNav">
@@ -417,6 +674,9 @@
         return;
       }
 
+      dropdown.classList.remove('d-none');
+      dropdown.innerHTML = '<div class="p-3"><div class="skeleton-shimmer skeleton-line w-75"></div><div class="skeleton-shimmer skeleton-line w-50 mb-0"></div></div>';
+
       debounceTimer = setTimeout(async () => {
         try {
           const res = await fetch(`/api/search/universal?q=${encodeURIComponent(q)}`);
@@ -427,48 +687,51 @@
           if (data.medicines && data.medicines.length > 0) {
             html += '<div class="search-section-header">Medicines &amp; Pharmacy</div>';
             data.medicines.forEach(m => {
-              html += `<a href="/medicines/${m.id}" class="search-suggest-item">
+              const medPrice = m.selling_price ?? m.price ?? 0;
+              html += `<a href="/medicine/${m.id}" class="search-suggest-item">
                 <div>
                   <strong>${m.name}</strong>
-                  <div style="font-size: 0.74rem; color: #64748B;">${m.generic_name || ''} &bull; ${m.category}</div>
+                  <div style="font-size: 0.74rem; color: #64748B;">${m.generic_name || ''} &bull; ${m.category || ''}</div>
                 </div>
-                <span class="search-suggest-badge text-success">₹${m.price}</span>
+                <span class="search-suggest-badge text-success">₹${medPrice}</span>
               </a>`;
             });
           }
           if (data.doctors && data.doctors.length > 0) {
             html += '<div class="search-section-header">Doctors &amp; Specialists</div>';
             data.doctors.forEach(d => {
-              html += `<a href="/doctors/${d.id}" class="search-suggest-item">
+              const docClinic = d.clinic_name || d.hospital || '';
+              const docFee = d.consultation_fee ?? d.fee ?? 500;
+              html += `<a href="/doctor/${d.id}" class="search-suggest-item">
                 <div>
                   <strong>${d.name}</strong>
-                  <div style="font-size: 0.74rem; color: #64748B;">${d.specialty} &bull; ${d.hospital || ''}</div>
+                  <div style="font-size: 0.74rem; color: #64748B;">${d.specialty || ''} &bull; ${docClinic}</div>
                 </div>
-                <span class="search-suggest-badge">₹${d.fee} OPD</span>
+                <span class="search-suggest-badge">₹${docFee} OPD</span>
               </a>`;
             });
           }
           if (data.lab_tests && data.lab_tests.length > 0) {
             html += '<div class="search-section-header">Diagnostic Lab Tests</div>';
             data.lab_tests.forEach(l => {
-              html += `<a href="/laboratories" class="search-suggest-item">
+              html += `<a href="/lab-test/${l.id}" class="search-suggest-item">
                 <div>
-                  <strong>${l.name}</strong>
-                  <div style="font-size: 0.74rem; color: #64748B;">${l.lab_name}</div>
+                  <strong>${l.test_name || l.name || 'Diagnostic Test'}</strong>
+                  <div style="font-size: 0.74rem; color: #64748B;">${l.lab_name || 'Siliguri Pathology Lab'}</div>
                 </div>
-                <span class="search-suggest-badge text-primary">₹${l.price}</span>
+                <span class="search-suggest-badge text-primary">₹${l.price ?? 0}</span>
               </a>`;
             });
           }
           if (data.hospitals && data.hospitals.length > 0) {
             html += '<div class="search-section-header">Hospitals &amp; Facilities</div>';
             data.hospitals.forEach(h => {
-              html += `<a href="/hospitals" class="search-suggest-item">
+              html += `<a href="/hospitals?locality=${encodeURIComponent(h.locality || '')}" class="search-suggest-item">
                 <div>
                   <strong>${h.name}</strong>
-                  <div style="font-size: 0.74rem; color: #64748B;">${h.locality}, Siliguri</div>
+                  <div style="font-size: 0.74rem; color: #64748B;">${h.locality || 'Siliguri'}, Siliguri</div>
                 </div>
-                <span class="search-suggest-badge">${h.type || 'Hospital'}</span>
+                <span class="search-suggest-badge">${h.category || h.type || 'Hospital'}</span>
               </a>`;
             });
           }
@@ -496,5 +759,7 @@
     setupSearch(document.getElementById('mobileGlobalSearchInput'), document.getElementById('mobileSearchResultsDropdown'));
   });
   </script>
+  <!-- MediNear 2.0 Emergency SOS Script -->
+  <script src="{{ url_for('static', filename='js/emergency_sos.js') }}"></script>
 </body>
 </html>

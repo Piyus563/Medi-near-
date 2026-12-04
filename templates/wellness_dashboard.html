@@ -1,0 +1,232 @@
+{% extends 'base.html' %}
+
+{% block title %}Preventive Health & Wellness Dashboard — MediNear AI 2.0{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Top Breadcrumb & Header -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-1 small">
+          <li class="breadcrumb-item"><a href="{{ url_for('index') }}" class="text-decoration-none">Home</a></li>
+          <li class="breadcrumb-item"><a href="{{ url_for('health_hub_view') }}" class="text-decoration-none">Health Hub</a></li>
+          <li class="breadcrumb-item active" aria-current="page">Wellness &amp; Prevention</li>
+        </ol>
+      </nav>
+      <h1 class="h3 fw-bold text-dark mb-0">
+        <i class="bi bi-heart-pulse text-success me-2"></i> Preventive Health &amp; Daily Wellness
+      </h1>
+      <p class="text-muted small mb-0">Track daily hydration, sleep, physical activity, and age-appropriate preventive health screenings.</p>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('health_timeline_view') }}" class="btn btn-outline-teal btn-sm">
+        <i class="bi bi-clock-history me-1"></i> Health Timeline
+      </a>
+      <a href="{{ url_for('health_hub_view', tab='companion') }}" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-robot me-1"></i> Health Companion
+      </a>
+    </div>
+  </div>
+
+  <!-- Overall Wellness Score Hero Banner -->
+  <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 saas-hero-gradient" style="color: #FFFFFF;">
+    <div class="row align-items-center g-4">
+      <div class="col-md-3 text-center border-end border-white border-opacity-25">
+        <div class="wellness-score-meter position-relative d-inline-block">
+          <svg viewBox="0 0 36 36" class="circular-chart" style="width: 120px; height: 120px;">
+            <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="3.5" />
+            <path class="circle" stroke-dasharray="{{ score.overall_score if score else 70 }}, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#34D399" stroke-width="3.5" stroke-linecap="round" />
+          </svg>
+          <div class="wellness-score-value">
+            <span class="display-6 fw-bold text-white d-block" id="wellnessScoreNumber">{{ score.overall_score if score else 70 }}</span>
+            <small class="text-white-50" style="font-size: 0.72rem;">/ 100</small>
+          </div>
+        </div>
+        <div class="mt-1">
+          <span class="badge bg-{{ score.category_class if score else 'success' }} px-3 py-1" id="wellnessScoreCategory">
+            {{ score.category if score else 'Good' }}
+          </span>
+        </div>
+      </div>
+
+      <div class="col-md-9">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge bg-white bg-opacity-25 text-white rounded-pill px-2 py-1">
+            <i class="bi bi-shield-check"></i> Transparent Wellness Index
+          </span>
+          <span class="small text-white-50">Updated Daily</span>
+        </div>
+        <h4 class="fw-bold mb-2">Daily Lifestyle &amp; Prevention Score</h4>
+        <p class="text-white-50 mb-3" style="font-size: 0.9rem;" id="wellnessDynamicTip">
+          {{ score.dynamic_tip if score else 'Great progress! Stay hydrated and maintain physical activity today.' }}
+        </p>
+
+        <!-- Score Breakdown Pills -->
+        <div class="row g-2 text-dark text-center" style="font-size: 0.8rem;">
+          <div class="col-sm-3 col-6">
+            <div class="bg-white rounded-3 p-2 shadow-xs">
+              <span class="text-muted d-block small">Hydration</span>
+              <strong>{{ score.breakdown.hydration if score and score.breakdown else 20 }}/25</strong>
+            </div>
+          </div>
+          <div class="col-sm-3 col-6">
+            <div class="bg-white rounded-3 p-2 shadow-xs">
+              <span class="text-muted d-block small">Sleep</span>
+              <strong>{{ score.breakdown.sleep if score and score.breakdown else 25 }}/25</strong>
+            </div>
+          </div>
+          <div class="col-sm-3 col-6">
+            <div class="bg-white rounded-3 p-2 shadow-xs">
+              <span class="text-muted d-block small">Physical Activity</span>
+              <strong>{{ score.breakdown.activity if score and score.breakdown else 15 }}/25</strong>
+            </div>
+          </div>
+          <div class="col-sm-3 col-6">
+            <div class="bg-white rounded-3 p-2 shadow-xs">
+              <span class="text-muted d-block small">Medicine Adherence</span>
+              <strong>{{ score.breakdown.medication_adherence if score and score.breakdown else 25 }}/25</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Hydration & Daily Activity -->
+    <div class="col-lg-5">
+      <!-- Hydration Card -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 text-center">
+        <h5 class="fw-bold text-dark mb-1">
+          <i class="bi bi-droplet-fill text-info me-1"></i> Daily Hydration Tracker
+        </h5>
+        <p class="text-muted small mb-3">Target: 2,000 ml per day</p>
+
+        <!-- Visual Water Glass -->
+        <div class="wellness-water-glass mb-3">
+          {% set water_pct = [(today_log.water_ml / 2000.0 * 100)|round|int, 100]|min if today_log else 35 %}
+          <div class="wellness-water-fill" id="wellnessWaterFill" style="height: {{ water_pct }}%;"></div>
+        </div>
+
+        <div class="fw-bold text-dark fs-5 mb-3" id="wellnessWaterAmount" data-amount="{{ today_log.water_ml if today_log else 750 }}">
+          {{ today_log.water_ml if today_log else 750 }} ml / 2000 ml
+        </div>
+
+        <!-- Quick Add Buttons -->
+        <div class="d-flex justify-content-center gap-2">
+          <button type="button" class="btn btn-outline-info btn-sm px-3 fw-semibold" id="btnAddWater250">
+            <i class="bi bi-plus-lg me-1"></i> +250 ml (Glass)
+          </button>
+          <button type="button" class="btn btn-info text-white btn-sm px-3 fw-semibold" id="btnAddWater500">
+            <i class="bi bi-plus-lg me-1"></i> +500 ml (Bottle)
+          </button>
+        </div>
+      </div>
+
+      <!-- Sleep & Physical Activity Card -->
+      <div class="card border-0 shadow-sm rounded-4 p-4">
+        <h5 class="fw-bold text-dark mb-3">
+          <i class="bi bi-moon-stars text-primary me-2"></i> Sleep &amp; Activity Log
+        </h5>
+
+        <div class="mb-3">
+          <label class="form-label small text-muted">Sleep Duration (Hours)</label>
+          <div class="input-group">
+            <input type="number" step="0.5" class="form-control" id="wellnessSleepInput" value="{{ today_log.sleep_hours if today_log else 7.5 }}" min="0" max="24">
+            <span class="input-group-text bg-light text-muted small">Hours</span>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label small text-muted">Active Exercise / Walking (Minutes)</label>
+          <div class="input-group">
+            <input type="number" step="5" class="form-control" id="wellnessActivityInput" value="{{ today_log.activity_minutes if today_log else 30 }}" min="0" max="300">
+            <span class="input-group-text bg-light text-muted small">Minutes</span>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label class="form-label small text-muted">Daily Steps Count</label>
+          <div class="input-group">
+            <input type="number" step="500" class="form-control" id="wellnessStepsInput" value="{{ today_log.steps_count if today_log else 5000 }}" min="0" max="50000">
+            <span class="input-group-text bg-light text-muted small">Steps</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary-teal w-100 py-2 fw-semibold" id="btnSaveLifestyle">
+          <i class="bi bi-save me-1"></i> Save Wellness Metrics
+        </button>
+      </div>
+    </div>
+
+    <!-- Right Column: Preventive Health Screening Checklist -->
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+          <div>
+            <h5 class="fw-bold text-dark mb-0">
+              <i class="bi bi-shield-check text-success me-2"></i> Preventive Health Screening Checklist
+            </h5>
+            <small class="text-muted">Evidence-based screenings recommended for your demographic</small>
+          </div>
+          <span class="badge bg-success-subtle text-success border border-success-subtle">
+            {{ screenings|length }} Screenings Tracked
+          </span>
+        </div>
+
+        {% if screenings %}
+          <div class="screenings-list">
+            {% for sc in screenings %}
+              <div class="screening-checklist-item {% if sc.status == 'Completed' %}completed{% endif %}">
+                <div class="d-flex align-items-start gap-3">
+                  <div class="screening-icon text-primary fs-4 mt-1">
+                    <i class="bi bi-clipboard2-pulse"></i>
+                  </div>
+                  <div>
+                    <h6 class="fw-bold text-dark mb-1">{{ sc.screening_name }}</h6>
+                    <div class="text-muted small mb-1">{{ sc.description }}</div>
+                    <div class="d-flex gap-2 flex-wrap" style="font-size: 0.75rem;">
+                      <span class="badge bg-light text-dark border"><i class="bi bi-repeat"></i> {{ sc.frequency }}</span>
+                      <span class="badge bg-light text-secondary border"><i class="bi bi-tag"></i> {{ sc.category }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex-shrink-0 text-end">
+                  {% if sc.status == 'Completed' %}
+                    <span class="badge bg-success">
+                      <i class="bi bi-check-circle-fill me-1"></i> Completed
+                    </span>
+                  {% else %}
+                    <button type="button" class="btn btn-sm btn-outline-success btn-complete-screening" data-id="{{ sc.id }}">
+                      <i class="bi bi-check2"></i> Mark Done
+                    </button>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted">
+            <i class="bi bi-check2-all display-6 text-muted mb-2 d-block"></i>
+            All preventive screenings are currently up to date.
+          </div>
+        {% endif %}
+
+        <!-- Preventive Education Callout -->
+        <div class="mt-4 p-3 bg-light border rounded-3 text-muted" style="font-size: 0.8rem;">
+          <div class="d-flex align-items-center gap-2 fw-bold text-dark mb-1">
+            <i class="bi bi-info-circle text-primary"></i> Why Preventive Screening Matters
+          </div>
+          Early detection of hypertension, pre-diabetes, and lipid anomalies allows non-invasive lifestyle interventions before chronic cardiovascular complications arise. Consult your primary physician for customized clinical screening schedules.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/wellness.js') }}"></script>
+{% endblock %}

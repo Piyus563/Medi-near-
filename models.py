@@ -103,6 +103,12 @@ class User(db.Model):
     medicine_schedules = db.relationship('MedicineSchedule', foreign_keys='MedicineSchedule.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
     consultations_as_patient = db.relationship('ConsultationSession', foreign_keys='ConsultationSession.patient_user_id', backref='patient_user', lazy=True)
     health_chat_messages = db.relationship('HealthChatHistory', foreign_keys='HealthChatHistory.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    scanned_prescriptions = db.relationship('ScannedPrescription', foreign_keys='ScannedPrescription.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    timeline_events = db.relationship('HealthTimelineEvent', foreign_keys='HealthTimelineEvent.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    health_measurements = db.relationship('HealthMeasurement', foreign_keys='HealthMeasurement.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    wellness_logs = db.relationship('WellnessDailyLog', foreign_keys='WellnessDailyLog.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    sos_logs = db.relationship('EmergencySOSLog', foreign_keys='EmergencySOSLog.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
+    preventive_screenings = db.relationship('PreventiveScreening', foreign_keys='PreventiveScreening.user_id', backref='user', lazy=True, cascade='all, delete-orphan')
 
     @property
     def is_admin(self):
@@ -800,6 +806,8 @@ class Order(db.Model):
     total_amount = db.Column(db.Float, nullable=False)
     payment_status = db.Column(db.String(30), default='PENDING', index=True) # PENDING, SUCCESSFUL, FAILED, REFUNDED
     payment_method = db.Column(db.String(40), default='SIMULATED_UPI')
+    inventory_reserved = db.Column(db.Boolean, default=True)
+    cart_signature = db.Column(db.String(120), nullable=True, index=True)
     cancellation_reason = db.Column(db.Text, nullable=True)
     estimated_delivery_time = db.Column(db.String(60), default='Within 45-60 minutes')
     created_at = db.Column(db.DateTime, default=get_utc_now, index=True)
@@ -1000,6 +1008,11 @@ class Payment(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, unique=True, index=True)
     transaction_ref = db.Column(db.String(60), unique=True, nullable=False, index=True)
     gateway = db.Column(db.String(40), default='SIMULATED_GATEWAY')
+    razorpay_order_id = db.Column(db.String(80), unique=True, nullable=True, index=True)
+    razorpay_payment_id = db.Column(db.String(80), unique=True, nullable=True, index=True)
+    razorpay_signature = db.Column(db.String(160), nullable=True)
+    receipt = db.Column(db.String(80), nullable=True)
+    failure_reason = db.Column(db.Text, nullable=True)
     amount = db.Column(db.Float, nullable=False)
     currency = db.Column(db.String(10), default='INR')
     status = db.Column(db.String(30), default='PENDING', index=True) # PENDING, SUCCESSFUL, FAILED, REFUND_PENDING, REFUNDED
@@ -1015,6 +1028,10 @@ class Payment(db.Model):
             "order_id": self.order_id,
             "transaction_ref": self.transaction_ref,
             "gateway": self.gateway,
+            "razorpay_order_id": self.razorpay_order_id,
+            "razorpay_payment_id": self.razorpay_payment_id,
+            "receipt": self.receipt,
+            "failure_reason": self.failure_reason,
             "amount": self.amount,
             "currency": self.currency,
             "status": self.status,
@@ -1563,6 +1580,9 @@ class FamilyMember(db.Model):
     medical_reports = db.relationship('MedicalReport', backref='family_member', lazy=True)
     medicine_schedules = db.relationship('MedicineSchedule', backref='family_member', lazy=True)
     appointments = db.relationship('Appointment', backref=db.backref('family_member', lazy=True), lazy=True)
+    scanned_prescriptions = db.relationship('ScannedPrescription', backref='family_member', lazy=True)
+    timeline_events = db.relationship('HealthTimelineEvent', backref='family_member', lazy=True)
+    health_measurements = db.relationship('HealthMeasurement', backref='family_member', lazy=True)
 
     def __init__(self, **kwargs):
         for key, value in kwargs.items():
@@ -1709,6 +1729,7 @@ class MedicalReport(db.Model):
             "total_tests_count": self.total_tests_count,
             "status": self.status,
             "ocr_engine": self.ocr_engine_used,
+            "extracted_text_preview": (self.extracted_text or "")[:1500],
             "created_at": self.created_at.strftime("%b %d, %Y %I:%M %p") if self.created_at else None,
             "results": [r.to_dict() for r in self.results] if self.results else []
         }
@@ -2011,6 +2032,523 @@ class HealthChatHistory(db.Model):
         }
 
 
+
+# -----------------------------------------------------------------------------
+# MediNear AI 2.0: Scanned Prescription & Medicine Extraction Models
+# -----------------------------------------------------------------------------
+class ScannedPrescription(db.Model):
+    """Stores OCR-scanned prescription documents and clinical metadata."""
+    __tablename__ = 'scanned_prescriptions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    filename = db.Column(db.String(250), nullable=False)
+    original_filename = db.Column(db.String(250), nullable=False)
+    file_type = db.Column(db.String(20), default="image")  # image or pdf
+    raw_extracted_text = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(40), default="EXTRACTED")  # UPLOADED, EXTRACTED, CONFIRMED, SYNCED_TO_REMINDER
+    doctor_detected = db.Column(db.String(150), nullable=True)
+    clinic_detected = db.Column(db.String(200), nullable=True)
+    date_detected = db.Column(db.String(50), nullable=True)
+    confidence_score = db.Column(db.Float, default=0.88)
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    medicines = db.relationship('ScannedMedicineItem', backref='prescription', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "family_member_name": self.family_member.name if self.family_member else None,
+            "filename": self.filename,
+            "original_filename": self.original_filename,
+            "file_type": self.file_type,
+            "status": self.status,
+            "doctor_detected": self.doctor_detected,
+            "clinic_detected": self.clinic_detected,
+            "date_detected": self.date_detected,
+            "confidence_score": round(self.confidence_score or 0.85, 2),
+            "notes": self.notes,
+            "medicines": [m.to_dict() for m in self.medicines],
+            "created_at": self.created_at.strftime("%Y-%m-%d %I:%M %p") if self.created_at else None
+        }
+
+
+class ScannedMedicineItem(db.Model):
+    """Structured medicine items extracted from an OCR-scanned prescription."""
+    __tablename__ = 'scanned_medicine_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    scanned_prescription_id = db.Column(db.Integer, db.ForeignKey('scanned_prescriptions.id', ondelete='CASCADE'), nullable=False, index=True)
+    medicine_name = db.Column(db.String(150), nullable=False)
+    strength = db.Column(db.String(60), nullable=True)
+    form = db.Column(db.String(50), default="Tablet")  # Tablet, Capsule, Syrup, Drops, Ointment, Injection
+    dosage = db.Column(db.String(80), default="")
+    frequency = db.Column(db.String(100), default="")
+    timing = db.Column(db.String(120), default="")
+    morning = db.Column(db.Boolean, default=False)
+    afternoon = db.Column(db.Boolean, default=False)
+    night = db.Column(db.Boolean, default=False)
+    duration_days = db.Column(db.Integer, nullable=True)
+    instructions = db.Column(db.String(250), default="")
+    is_confirmed = db.Column(db.Boolean, default=False)
+    is_uncertain = db.Column(db.Boolean, default=False)
+    synced_to_reminder = db.Column(db.Boolean, default=False)
+    confidence = db.Column(db.Float, default=0.9)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "scanned_prescription_id": self.scanned_prescription_id,
+            "medicine_name": self.medicine_name,
+            "strength": self.strength or "",
+            "form": self.form,
+            "dosage": self.dosage or "",
+            "frequency": self.frequency or "",
+            "timing": self.timing or "",
+            "morning": self.morning,
+            "afternoon": self.afternoon,
+            "night": self.night,
+            "duration_days": self.duration_days,
+            "instructions": self.instructions or "",
+            "is_confirmed": self.is_confirmed,
+            "is_uncertain": bool(self.is_uncertain or (self.confidence is not None and self.confidence < 0.78)),
+            "synced_to_reminder": self.synced_to_reminder,
+            "confidence": round(self.confidence or 0.85, 2)
+        }
+
+
+# -----------------------------------------------------------------------------
+# MediNear AI 2.0: Smart Health Timeline & Vitals Logging
+# -----------------------------------------------------------------------------
+class HealthTimelineEvent(db.Model):
+    """Unified chronological health history event for patient records."""
+    __tablename__ = 'health_timeline_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    event_type = db.Column(db.String(50), nullable=False)  # REPORT, PRESCRIPTION, APPOINTMENT, MEDICINE, VITAL, SYMPTOM, SOS, NOTE
+    title = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    event_date = db.Column(db.DateTime, default=get_utc_now, index=True)
+    severity = db.Column(db.String(20), default="NORMAL")  # NORMAL, ATTENTION, CRITICAL, SUCCESS
+    metadata_json = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        meta = {}
+        if self.metadata_json:
+            try:
+                meta = json.loads(self.metadata_json)
+            except Exception:
+                meta = {}
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "family_member_name": self.family_member.name if self.family_member else None,
+            "event_type": self.event_type,
+            "title": self.title,
+            "description": self.description,
+            "event_date": self.event_date.strftime("%Y-%m-%d %I:%M %p") if self.event_date else None,
+            "date_iso": self.event_date.isoformat() if self.event_date else None,
+            "severity": self.severity,
+            "metadata": meta,
+            "created_at": self.created_at.strftime("%Y-%m-%d") if self.created_at else None
+        }
+
+
+class HealthMeasurement(db.Model):
+    """Numeric vital signs and health measurements with reference classification."""
+    __tablename__ = 'health_measurements'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    family_member_id = db.Column(db.Integer, db.ForeignKey('family_members.id', ondelete='SET NULL'), nullable=True, index=True)
+    parameter_name = db.Column(db.String(100), nullable=False)  # e.g., Blood Pressure Systolic, Fasting Glucose, SpO2
+    value = db.Column(db.Float, nullable=False)
+    unit = db.Column(db.String(40), nullable=False)
+    reference_low = db.Column(db.Float, nullable=True)
+    reference_high = db.Column(db.Float, nullable=True)
+    status = db.Column(db.String(20), default="NORMAL")  # NORMAL, HIGH, LOW, CRITICAL
+    recorded_at = db.Column(db.DateTime, default=get_utc_now, index=True)
+    notes = db.Column(db.String(250), nullable=True)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "family_member_id": self.family_member_id,
+            "family_member_name": self.family_member.name if self.family_member else None,
+            "parameter_name": self.parameter_name,
+            "value": self.value,
+            "unit": self.unit,
+            "reference_low": self.reference_low,
+            "reference_high": self.reference_high,
+            "status": self.status,
+            "recorded_at": self.recorded_at.strftime("%Y-%m-%d %I:%M %p") if self.recorded_at else None,
+            "date_iso": self.recorded_at.isoformat() if self.recorded_at else None,
+            "notes": self.notes
+        }
+
+
+# -----------------------------------------------------------------------------
+# MediNear AI 2.0: Preventive Health & Wellness Models
+# -----------------------------------------------------------------------------
+class WellnessDailyLog(db.Model):
+    """Daily preventative health tracking: hydration, sleep, activity & transparent score."""
+    __tablename__ = 'wellness_daily_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    log_date = db.Column(db.Date, nullable=False, default=lambda: get_utc_now().date(), index=True)
+    water_intake_ml = db.Column(db.Integer, default=0)       # Target: 2500 ml
+    sleep_hours = db.Column(db.Float, default=7.0)           # Target: 7-9 hrs
+    activity_minutes = db.Column(db.Integer, default=30)     # Target: 30-60 mins
+    steps_count = db.Column(db.Integer, default=0)           # Target: 8000 steps
+    mood = db.Column(db.String(30), default="Good")          # Great, Good, Neutral, Tired, Stressed
+    wellness_score = db.Column(db.Integer, default=75)       # 0 - 100
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    @property
+    def water_ml(self):
+        return self.water_intake_ml
+
+    @water_ml.setter
+    def water_ml(self, val):
+        self.water_intake_ml = val
+
+    def calculate_wellness_score(self, adherence_pct=100.0):
+        total = self.calculate_score(adherence_pct)
+        cat = "Excellent" if total >= 80 else "Good" if total >= 60 else "Needs Attention"
+        cat_class = "success" if total >= 80 else "primary" if total >= 60 else "warning"
+        tip = (
+            "Outstanding habits! You are meeting optimal hydration, sleep, and activity benchmarks."
+            if total >= 80 else
+            "Great progress! Try to increase your water intake and complete 30+ minutes of brisk walking."
+            if total >= 60 else
+            "Focus on sleeping at least 7 hours and logging your daily prescribed medications on time."
+        )
+        return {
+            "overall_score": total,
+            "category": cat,
+            "category_class": cat_class,
+            "dynamic_tip": tip,
+            "breakdown": {
+                "hydration": min(25, int((self.water_intake_ml / 2500.0) * 25)),
+                "sleep": 25 if 7.0 <= self.sleep_hours <= 9.0 else 18,
+                "activity": min(25, int((self.activity_minutes / 45.0) * 25)),
+                "medication_adherence": int((adherence_pct / 100.0) * 25)
+            }
+        }
+
+    def calculate_score(self, adherence_pct=100.0):
+        """
+        Calculates an explainable 0-100 wellness score:
+        - Water (25 pts): 2500ml target
+        - Sleep (25 pts): 7-9 hours optimal
+        - Activity (25 pts): 45 mins target
+        - Medicine Adherence (25 pts): based on daily dose completion
+        """
+        water_score = min(25, int((self.water_intake_ml / 2500.0) * 25))
+
+        if 7.0 <= self.sleep_hours <= 9.0:
+            sleep_score = 25
+        elif 6.0 <= self.sleep_hours < 7.0 or 9.0 < self.sleep_hours <= 10.0:
+            sleep_score = 18
+        elif self.sleep_hours >= 5.0:
+            sleep_score = 12
+        else:
+            sleep_score = 6
+
+        act_score = min(25, int((self.activity_minutes / 45.0) * 25))
+        med_score = int((adherence_pct / 100.0) * 25)
+
+        total = max(0, min(100, water_score + sleep_score + act_score + med_score))
+        self.wellness_score = total
+        return total
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "log_date": self.log_date.strftime("%Y-%m-%d") if self.log_date else None,
+            "water_intake_ml": self.water_intake_ml,
+            "water_goal_ml": 2500,
+            "water_pct": min(100, int((self.water_intake_ml / 2500.0) * 100)),
+            "sleep_hours": self.sleep_hours,
+            "activity_minutes": self.activity_minutes,
+            "steps_count": self.steps_count,
+            "mood": self.mood,
+            "wellness_score": self.wellness_score,
+            "notes": self.notes
+        }
+
+
+class PreventiveScreening(db.Model):
+    """Personalized preventive checkup & screening milestones."""
+    __tablename__ = 'preventive_screenings'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    screening_name = db.Column(db.String(150), nullable=False)
+    category = db.Column(db.String(80), default="General Checkup")
+    frequency_months = db.Column(db.Integer, default=12)
+    last_completed = db.Column(db.Date, nullable=True)
+    next_due = db.Column(db.Date, nullable=False)
+    status = db.Column(db.String(30), default="PENDING")  # PENDING, COMPLETED, OVERDUE
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        today = datetime.now().date()
+        is_overdue = self.next_due < today if self.next_due else False
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "screening_name": self.screening_name,
+            "category": self.category,
+            "frequency_months": self.frequency_months,
+            "last_completed": self.last_completed.strftime("%Y-%m-%d") if self.last_completed else None,
+            "next_due": self.next_due.strftime("%Y-%m-%d") if self.next_due else None,
+            "status": "OVERDUE" if is_overdue and self.status != "COMPLETED" else self.status,
+            "notes": self.notes
+        }
+
+
+# -----------------------------------------------------------------------------
+# MediNear AI 2.0: Safety-First Emergency SOS Logs
+# -----------------------------------------------------------------------------
+class EmergencySOSLog(db.Model):
+    """Safety-critical emergency SOS trigger audit and medical card snapshot."""
+    __tablename__ = 'emergency_sos_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+    resolved_locality = db.Column(db.String(150), default="Siliguri, West Bengal")
+    emergency_type = db.Column(db.String(80), default="Acute Medical Emergency")
+    is_simulation = db.Column(db.Boolean, default=True)  # Clearly labels hackathon/testing simulation
+    contacts_notified_json = db.Column(db.Text, nullable=True)
+    hospitals_suggested_json = db.Column(db.Text, nullable=True)
+    medical_snapshot_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(40), default="TRIGGERED")
+    triggered_at = db.Column(db.DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        contacts = []
+        if self.contacts_notified_json:
+            try:
+                contacts = json.loads(self.contacts_notified_json)
+            except Exception:
+                contacts = []
+        hospitals = []
+        if self.hospitals_suggested_json:
+            try:
+                hospitals = json.loads(self.hospitals_suggested_json)
+            except Exception:
+                hospitals = []
+        snapshot = {}
+        if self.medical_snapshot_json:
+            try:
+                snapshot = json.loads(self.medical_snapshot_json)
+            except Exception:
+                snapshot = {}
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "resolved_locality": self.resolved_locality,
+            "emergency_type": self.emergency_type,
+            "is_simulation": self.is_simulation,
+            "contacts_notified": contacts,
+            "hospitals_suggested": hospitals,
+            "medical_snapshot": snapshot,
+            "status": self.status,
+            "triggered_at": self.triggered_at.strftime("%Y-%m-%d %I:%M:%S %p") if self.triggered_at else None
+        }
+
+class EmergencyContact(db.Model):
+    """Patient-managed emergency contacts for Emergency SOS Mode."""
+    __tablename__ = 'emergency_contacts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    phone = db.Column(db.String(30), nullable=False)
+    relationship = db.Column(db.String(60), default="Family")
+    is_primary = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "name": self.name,
+            "phone": self.phone,
+            "relationship": self.relationship,
+            "is_primary": self.is_primary,
+            "created_at": self.created_at.strftime("%Y-%m-%d %I:%M %p") if self.created_at else None
+        }
+
+
+# -----------------------------------------------------------------------------
+# Patient Notification Preferences, Events, Message Logs & Templates
+# -----------------------------------------------------------------------------
+class NotificationPreference(db.Model):
+    __tablename__ = 'notification_preferences'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), unique=True, nullable=False, index=True)
+    whatsapp_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    sms_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    in_app_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    sms_fallback_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    appointment_reminders = db.Column(db.Boolean, default=True, nullable=False)
+    medicine_reminders = db.Column(db.Boolean, default=True, nullable=False)
+    order_updates = db.Column(db.Boolean, default=True, nullable=False)
+    report_updates = db.Column(db.Boolean, default=True, nullable=False)
+    verified_phone = db.Column(db.String(20), nullable=True)
+    consent_given = db.Column(db.Boolean, default=False, nullable=False)
+    consent_source = db.Column(db.String(60), default='unset')
+    consent_timestamp = db.Column(db.DateTime, nullable=True)
+    opted_out_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "whatsapp_enabled": self.whatsapp_enabled,
+            "sms_enabled": self.sms_enabled,
+            "in_app_enabled": self.in_app_enabled,
+            "sms_fallback_enabled": self.sms_fallback_enabled,
+            "appointment_reminders": self.appointment_reminders,
+            "medicine_reminders": self.medicine_reminders,
+            "order_updates": self.order_updates,
+            "report_updates": self.report_updates,
+            "verified_phone": self.verified_phone,
+            "consent_given": self.consent_given,
+            "consent_source": self.consent_source,
+            "consent_timestamp": self.consent_timestamp.isoformat() if self.consent_timestamp else None,
+            "opted_out_at": self.opted_out_at.isoformat() if self.opted_out_at else None,
+            "updated_at": self.updated_at.strftime("%Y-%m-%d %I:%M %p") if self.updated_at else None,
+        }
+
+
+class NotificationEvent(db.Model):
+    __tablename__ = 'notification_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_key = db.Column(db.String(160), unique=True, nullable=False, index=True)
+    event_type = db.Column(db.String(80), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    entity_type = db.Column(db.String(60), nullable=True)
+    entity_id = db.Column(db.String(80), nullable=True)
+    payload_summary_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(30), default='QUEUED', index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    processed_at = db.Column(db.DateTime, nullable=True)
+
+    logs = db.relationship('MessageLog', backref='event', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "event_key": self.event_key,
+            "event_type": self.event_type,
+            "user_id": self.user_id,
+            "entity_type": self.entity_type,
+            "entity_id": self.entity_id,
+            "status": self.status,
+            "created_at": self.created_at.strftime("%d %b %Y, %I:%M %p") if self.created_at else None,
+            "processed_at": self.processed_at.strftime("%d %b %Y, %I:%M %p") if self.processed_at else None,
+        }
+
+
+class MessageLog(db.Model):
+    __tablename__ = 'message_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('notification_events.id', ondelete='CASCADE'), nullable=True, index=True)
+    event_key = db.Column(db.String(160), nullable=True, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    event_type = db.Column(db.String(80), nullable=False, index=True)
+    channel = db.Column(db.String(30), nullable=False, index=True)  # WHATSAPP, SMS, IN_APP
+    provider = db.Column(db.String(40), nullable=True)
+    recipient = db.Column(db.String(60), nullable=True)
+    template_name = db.Column(db.String(100), nullable=True)
+    message_preview = db.Column(db.String(280), nullable=True)
+    delivery_status = db.Column(db.String(30), default='QUEUED', index=True)  # QUEUED, SENT, DELIVERED, FAILED, RETRY_SCHEDULED, SKIPPED
+    provider_message_id = db.Column(db.String(120), nullable=True, index=True)
+    retry_count = db.Column(db.Integer, default=0)
+    max_retries = db.Column(db.Integer, default=3)
+    error_details = db.Column(db.Text, nullable=True)
+    consent_reference = db.Column(db.String(80), nullable=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "event_id": self.event_id,
+            "event_key": self.event_key,
+            "user_id": self.user_id,
+            "user_name": self.user.name if self.user else None,
+            "event_type": self.event_type,
+            "channel": self.channel,
+            "provider": self.provider,
+            "recipient": self.recipient,
+            "template_name": self.template_name,
+            "message_preview": self.message_preview,
+            "delivery_status": self.delivery_status,
+            "provider_message_id": self.provider_message_id,
+            "retry_count": self.retry_count,
+            "max_retries": self.max_retries,
+            "error_details": self.error_details,
+            "consent_reference": self.consent_reference,
+            "created_at": self.created_at.strftime("%d %b %Y, %I:%M %p") if self.created_at else None,
+            "updated_at": self.updated_at.strftime("%d %b %Y, %I:%M %p") if self.updated_at else None,
+        }
+
+
+class NotificationTemplate(db.Model):
+    __tablename__ = 'notification_templates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_type = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    category = db.Column(db.String(40), default='general')
+    whatsapp_template_name = db.Column(db.String(100), nullable=False)
+    sms_template_text = db.Column(db.String(320), nullable=False)
+    title_template = db.Column(db.String(120), nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    updated_at = db.Column(db.DateTime, default=get_utc_now, onupdate=get_utc_now)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "event_type": self.event_type,
+            "category": self.category,
+            "whatsapp_template_name": self.whatsapp_template_name,
+            "sms_template_text": self.sms_template_text,
+            "title_template": self.title_template,
+            "is_active": self.is_active,
+            "updated_at": self.updated_at.strftime("%Y-%m-%d %I:%M %p") if self.updated_at else None,
+        }
+
+
 # -----------------------------------------------------------------------------
 # Database Schema Auto-Migration
 # -----------------------------------------------------------------------------
@@ -2039,6 +2577,15 @@ def ensure_schema_migrations(database: SQLAlchemy):
             ('users', 'doctor_id', "INTEGER REFERENCES doctors(id)"),
             ('appointments', 'family_member_id', "INTEGER REFERENCES family_members(id)"),
             ('prescriptions', 'family_member_id', "INTEGER REFERENCES family_members(id)"),
+            ('orders', 'inventory_reserved', "BOOLEAN DEFAULT 1"),
+            ('orders', 'cart_signature', "VARCHAR(120)"),
+            ('payments', 'razorpay_order_id', "VARCHAR(80)"),
+            ('payments', 'razorpay_payment_id', "VARCHAR(80)"),
+            ('payments', 'razorpay_signature', "VARCHAR(160)"),
+            ('payments', 'receipt', "VARCHAR(80)"),
+            ('payments', 'failure_reason', "TEXT"),
+            ('scanned_medicine_items', 'strength', "VARCHAR(60)"),
+            ('scanned_medicine_items', 'is_uncertain', "BOOLEAN DEFAULT 0"),
         ]
         for table, col, col_def in migrations:
             try:
@@ -2054,74 +2601,80 @@ def ensure_schema_migrations(database: SQLAlchemy):
 # Database Seeder (Siliguri, West Bengal Location-Aware Complete Super App Dataset)
 # -----------------------------------------------------------------------------
 def seed_database(database: SQLAlchemy):
-    """Populates realistic, verified-style Siliguri healthcare data."""
+    """Populates realistic, verified-style Siliguri healthcare data safely."""
     ensure_schema_migrations(database)
 
+    from sqlalchemy.exc import IntegrityError
+
     # 1. Seed Users (Demo Patient, Pharmacy Staff, Doctor, Delivery & Admin)
-    patient = User.query.filter_by(email="patient@example.com").first()
-    if not patient:
-        patient = User(
-            name="Arun Kumar",
-            email="patient@example.com",
-            phone="9876543210",
-            role="patient",
-            blood_group="B+ (Positive)",
-            emergency_contact="+91 98320 11000 (Family)"
-        )
-        patient.set_password("Patient@123")
-        database.session.add(patient)
+    try:
+        with database.session.no_autoflush:
+            patient = User.query.filter_by(email="patient@example.com").first()
+            if not patient:
+                patient = User(
+                    name="Arun Kumar",
+                    email="patient@example.com",
+                    phone="9876543210",
+                    role="patient",
+                    blood_group="B+ (Positive)",
+                    emergency_contact="+91 98320 11000 (Family)"
+                )
+                patient.set_password("Patient@123")
+                database.session.add(patient)
 
-    admin = User.query.filter_by(email="admin@example.com").first()
-    if not admin:
-        admin = User(
-            name="Dr. Suresh Verma",
-            email="admin@example.com",
-            phone="9832011223",
-            role="admin",
-            blood_group="O+ (Positive)"
-        )
-        admin.set_password("Admin@123")
-        database.session.add(admin)
+            admin = User.query.filter_by(email="admin@example.com").first()
+            if not admin:
+                admin = User(
+                    name="Dr. Suresh Verma",
+                    email="admin@example.com",
+                    phone="9832011223",
+                    role="admin",
+                    blood_group="O+ (Positive)"
+                )
+                admin.set_password("Admin@123")
+                database.session.add(admin)
 
-    pharm_staff = User.query.filter_by(email="pharmacy@example.com").first()
-    if not pharm_staff:
-        pharm_staff = User(
-            name="Rajesh Chemist",
-            email="pharmacy@example.com",
-            phone="9832044111",
-            role="pharmacy_staff",
-            blood_group="A+ (Positive)",
-            pharmacy_id=1
-        )
-        pharm_staff.set_password("Pharmacy@123")
-        database.session.add(pharm_staff)
+            pharm_staff = User.query.filter_by(email="pharmacy@example.com").first()
+            if not pharm_staff:
+                pharm_staff = User(
+                    name="Rajesh Chemist",
+                    email="pharmacy@example.com",
+                    phone="9832044111",
+                    role="pharmacy_staff",
+                    blood_group="A+ (Positive)",
+                    pharmacy_id=1
+                )
+                pharm_staff.set_password("Pharmacy@123")
+                database.session.add(pharm_staff)
 
-    doc_user = User.query.filter_by(email="doctor@example.com").first()
-    if not doc_user:
-        doc_user = User(
-            name="Dr. Ananya Sharma",
-            email="doctor@example.com",
-            phone="9832024890",
-            role="healthcare_provider",
-            blood_group="AB+ (Positive)",
-            doctor_id=1
-        )
-        doc_user.set_password("Doctor@123")
-        database.session.add(doc_user)
+            doc_user = User.query.filter_by(email="doctor@example.com").first()
+            if not doc_user:
+                doc_user = User(
+                    name="Dr. Ananya Sharma",
+                    email="doctor@example.com",
+                    phone="9832024890",
+                    role="healthcare_provider",
+                    blood_group="AB+ (Positive)",
+                    doctor_id=1
+                )
+                doc_user.set_password("Doctor@123")
+                database.session.add(doc_user)
 
-    delivery_rider = User.query.filter_by(email="delivery@example.com").first()
-    if not delivery_rider:
-        delivery_rider = User(
-            name="Bikram Thapa",
-            email="delivery@example.com",
-            phone="9832054321",
-            role="delivery_operator",
-            blood_group="O+ (Positive)"
-        )
-        delivery_rider.set_password("Delivery@123")
-        database.session.add(delivery_rider)
+            delivery_rider = User.query.filter_by(email="delivery@example.com").first()
+            if not delivery_rider:
+                delivery_rider = User(
+                    name="Bikram Thapa",
+                    email="delivery@example.com",
+                    phone="9832054321",
+                    role="delivery_operator",
+                    blood_group="O+ (Positive)"
+                )
+                delivery_rider.set_password("Delivery@123")
+                database.session.add(delivery_rider)
 
-    database.session.commit()
+            database.session.commit()
+    except IntegrityError:
+        database.session.rollback()
 
     # 2. Seed Siliguri Doctors across 10 Localities
     if Doctor.query.filter_by(city="Siliguri").count() < 10:
@@ -4153,6 +4706,31 @@ def seed_database(database: SQLAlchemy):
                 )
                 database.session.add(vid_session)
                 database.session.commit()
+
+    # Seed Notification Preferences cleanly for users lacking one
+    try:
+        users_all = User.query.all()
+        now_utc = get_utc_now()
+        for u in users_all:
+            if not NotificationPreference.query.filter_by(user_id=u.id).first():
+                database.session.add(NotificationPreference(
+                    user_id=u.id,
+                    whatsapp_enabled=True,
+                    sms_enabled=True,
+                    in_app_enabled=True,
+                    sms_fallback_enabled=True,
+                    appointment_reminders=True,
+                    medicine_reminders=True,
+                    order_updates=True,
+                    report_updates=True,
+                    verified_phone=u.phone,
+                    consent_given=True,
+                    consent_source="seeded_demo_opt_in",
+                    consent_timestamp=now_utc
+                ))
+        database.session.commit()
+    except Exception:
+        database.session.rollback()
 
 # -----------------------------------------------------------------------------
 # Standalone Model Diagnostics Runner

@@ -347,6 +347,22 @@ function initLocationSystem() {
     });
   });
 
+  // 3b. Custom Locality Input inside #changeLocationModal
+  const applyCustomBtn = document.getElementById('applyCustomLocalityBtn');
+  const customLocalityInput = document.getElementById('modalCustomLocalityInput');
+  if (applyCustomBtn && customLocalityInput) {
+    applyCustomBtn.addEventListener('click', () => {
+      const val = customLocalityInput.value.trim();
+      if (!val) {
+        showToast('Please enter a locality name in Siliguri.', 'warning', 3000);
+        return;
+      }
+      window.MediNearLocation.setLocalityByName(val);
+      showToast(`📍 Locality updated to ${val}, Siliguri`, 'success', 3000);
+      customLocalityInput.value = '';
+    });
+  }
+
   // 4. Inject hidden coordinates into search forms
   document.querySelectorAll('form').forEach(form => {
     if (form.method.toUpperCase() === 'GET' && (form.action.includes('doctors') || form.action.includes('hospitals') || form.action.includes('pharmacies'))) {

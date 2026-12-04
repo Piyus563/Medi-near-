@@ -58,25 +58,27 @@
 <div class="container-fluid" style="max-width: 1400px; margin: 1.5rem auto; padding: 0 1.25rem;">
 
   <!-- Header Banner -->
-  <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-    <div>
-      <div class="d-flex align-items-center gap-2 mb-1">
-        <span class="badge bg-dark text-white px-2.5 py-1" style="font-size: 0.8rem;">
-          <i class="bi bi-shield-shaded me-1"></i> SuperAdmin Root
-        </span>
-        <span class="badge bg-success-subtle text-success border border-success-subtle">
-          Siliguri Node Active &bull; Database Verified
-        </span>
+  <div class="saas-hero-gradient p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge bg-white bg-opacity-25 text-white px-2 py-1" style="font-size: 0.78rem;">
+            <i data-lucide="shield" class="me-1"></i> SuperAdmin Root
+          </span>
+          <span class="badge bg-success text-white">
+            Siliguri Node Active &bull; Database Verified
+          </span>
+        </div>
+        <h1 class="h3 fw-bold mb-0 text-white">Healthcare Provider Operations &amp; Moderation Center</h1>
       </div>
-      <h1 class="h3 fw-bold mb-0">Healthcare Provider Operations &amp; Moderation Center</h1>
-    </div>
-    <div class="d-flex gap-2">
-      <button class="btn btn-outline-teal btn-sm" onclick="window.location.reload()">
-        <i class="bi bi-arrow-clockwise"></i> Refresh Stats
-      </button>
-      <button class="btn btn-primary-teal btn-sm" onclick="openAddProductModal()">
-        <i class="bi bi-plus-lg"></i> Add Medicine to Catalogue
-      </button>
+      <div class="d-flex gap-2">
+        <button class="btn btn-outline-light btn-sm" onclick="window.location.reload()">
+          <i class="bi bi-arrow-clockwise"></i> Refresh Stats
+        </button>
+        <button class="btn btn-light fw-semibold btn-sm text-primary" onclick="openAddProductModal()">
+          <i class="bi bi-plus-lg"></i> Add Medicine to Catalogue
+        </button>
+      </div>
     </div>
   </div>
 
@@ -117,7 +119,7 @@
   <!-- Navigation Tabs -->
   <ul class="nav admin-tabs mb-4 flex-wrap gap-2" id="adminConsoleTabs" role="tablist">
     <li class="nav-item">
-      <button class="nav-link active" id="tab-analytics" data-bs-toggle="pill" data-bs-target="#pane-analytics" type="button" role="tab">
+      <button class="nav-link {% if active_admin_tab != 'comms' %}active{% endif %}" id="tab-analytics" data-bs-toggle="pill" data-bs-target="#pane-analytics" type="button" role="tab">
         <i class="bi bi-graph-up me-1"></i> Analytics &amp; Inventory
       </button>
     </li>
@@ -156,13 +158,18 @@
         <i class="bi bi-shield-check me-1"></i> Security Audit Logs ({{ audit_logs_list|length }})
       </button>
     </li>
+    <li class="nav-item">
+      <button class="nav-link {% if active_admin_tab == 'comms' %}active{% endif %}" id="tab-comms" data-bs-toggle="pill" data-bs-target="#pane-comms" type="button" role="tab">
+        <i class="bi bi-whatsapp text-success me-1"></i> Communication Center ({{ msg_stats.total if msg_stats else 0 }})
+      </button>
+    </li>
   </ul>
 
   <!-- Tab Content Panes -->
   <div class="tab-content" id="adminConsoleTabContent">
 
     <!-- 1. Analytics & Inventory Pane -->
-    <div class="tab-pane fade show active" id="pane-analytics" role="tabpanel">
+    <div class="tab-pane fade {% if active_admin_tab != 'comms' %}show active{% endif %}" id="pane-analytics" role="tabpanel">
       <div class="row g-3">
         <!-- Order Breakdown -->
         <div class="col-lg-6">
@@ -315,15 +322,15 @@
                     <span class="badge bg-success-subtle text-success border">OTC</span>
                   {% endif %}
                 </td>
-                <td class="fw-bold">₹{{ "%.2f"|format(p.price) }}</td>
+                <td class="fw-bold">₹{{ "%.2f"|format(p.selling_price) }}</td>
                 <td>
-                  <span class="badge {% if p.stock > 10 %}bg-success-subtle text-success{% else %}bg-danger-subtle text-danger{% endif %} border">
-                    {{ p.stock }} units
+                  <span class="badge {% if p.total_stock_available > 10 %}bg-success-subtle text-success{% else %}bg-danger-subtle text-danger{% endif %} border">
+                    {{ p.total_stock_available }} units
                   </span>
                 </td>
                 <td class="text-end">
                   <div class="btn-group btn-group-sm">
-                    <button class="btn btn-outline-secondary" onclick="editProduct({{ p.id }}, '{{ p.name }}', {{ p.price }}, {{ p.stock }})">Edit</button>
+                    <button class="btn btn-outline-secondary" onclick='editProduct({{ p.id }}, {{ p.name|tojson }}, {{ p.selling_price }}, {{ p.total_stock_available }})'>Edit</button>
                     <button class="btn btn-outline-danger" onclick="deleteProduct({{ p.id }})">Delete</button>
                   </div>
                 </td>
@@ -440,12 +447,18 @@
                   <div class="fw-bold">{{ doc.name }}</div>
                   <div class="text-muted" style="font-size: 0.78rem;">{{ doc.experience_years }} yrs experience</div>
                 </td>
-                <td><span class="badge bg-light text-dark border">{{ doc.specialization }}</span></td>
-                <td>{{ doc.hospital.name if doc.hospital else 'Siliguri Hospital' }}</td>
+                <td><span class="badge bg-light text-dark border">{{ doc.specialty }}</span></td>
+                <td>{{ doc.clinic_name or 'Siliguri Hospital' }}</td>
                 <td class="fw-bold">₹{{ doc.consultation_fee }}</td>
-                <td><span class="badge bg-success-subtle text-success border">WBMC Verified</span></td>
+                <td>
+                  {% if doc.verification_status %}
+                  <span class="badge bg-success-subtle text-success border">WBMC Verified</span>
+                  {% else %}
+                  <span class="badge bg-warning-subtle text-dark border">Pending Review</span>
+                  {% endif %}
+                </td>
                 <td class="text-end">
-                  <a href="{{ url_for('doctor_profile', doctor_id=doc.id) }}" class="btn btn-outline-teal btn-sm">View Profile</a>
+                  <a href="{{ url_for('doctor_details', doctor_id=doc.id) }}" class="btn btn-outline-teal btn-sm">View Profile</a>
                 </td>
               </tr>
               {% endfor %}
@@ -584,6 +597,150 @@
       </div>
     </div>
 
+    <!-- 7. Communication Center (WhatsApp & SMS Engine) Pane -->
+    <div class="tab-pane fade {% if active_admin_tab == 'comms' %}show active{% endif %}" id="pane-comms" role="tabpanel">
+      <div class="row g-3 mb-4">
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">Total Sent</div>
+            <div class="fs-4 fw-bold text-dark">{{ msg_stats.total if msg_stats else 0 }}</div>
+          </div>
+        </div>
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">WhatsApp</div>
+            <div class="fs-4 fw-bold text-success">{{ msg_stats.whatsapp if msg_stats else 0 }}</div>
+          </div>
+        </div>
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">SMS</div>
+            <div class="fs-4 fw-bold text-primary">{{ msg_stats.sms if msg_stats else 0 }}</div>
+          </div>
+        </div>
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">Delivered / Sent</div>
+            <div class="fs-4 fw-bold text-info">{{ msg_stats.delivered if msg_stats else 0 }}</div>
+          </div>
+        </div>
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">Failed</div>
+            <div class="fs-4 fw-bold text-danger">{{ msg_stats.failed if msg_stats else 0 }}</div>
+          </div>
+        </div>
+        <div class="col-md-2 col-6">
+          <div class="admin-kpi text-center">
+            <div class="text-muted small">Gateway Mode</div>
+            <div class="small fw-bold mt-1">
+              {% if msg_stats and msg_stats.wa_configured %}
+                <span class="badge bg-success">Live ({{ msg_stats.wa_provider }})</span>
+              {% else %}
+                <span class="badge bg-secondary">Sandbox Safe</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Message Logs with Retry -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-chat-square-text text-success me-2"></i>WhatsApp &amp; SMS Delivery Logs</h5>
+            <small class="text-muted">Audit trail across WhatsApp primary, SMS fallback, and in-app delivery. Failed items can be retried below.</small>
+          </div>
+          <span class="badge bg-light text-dark border">SMS Provider: {{ msg_stats.sms_provider if msg_stats else 'sandbox' }}</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0" style="font-size: 0.84rem;">
+            <thead class="table-light">
+              <tr>
+                <th>ID</th>
+                <th>Time (UTC)</th>
+                <th>Recipient</th>
+                <th>Event</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Preview</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for mlog in recent_message_logs %}
+              <tr>
+                <td><code>#{{ mlog.id }}</code></td>
+                <td class="text-nowrap text-muted">{{ mlog.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td>{{ mlog.recipient or ('User #' ~ (mlog.user_id or '-')) }}</td>
+                <td><code>{{ mlog.event_type }}</code></td>
+                <td><span class="badge {% if mlog.channel == 'WHATSAPP' %}bg-success-subtle text-success{% elif mlog.channel == 'SMS' %}bg-primary-subtle text-primary{% else %}bg-secondary-subtle text-secondary{% endif %}">{{ mlog.channel }}</span></td>
+                <td>
+                  <span class="badge {% if mlog.delivery_status in ['SENT', 'DELIVERED', 'READ'] %}bg-success{% elif mlog.delivery_status == 'FAILED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                    {{ mlog.delivery_status }}
+                  </span>
+                </td>
+                <td style="max-width: 280px;">
+                  {{ mlog.message_preview }}
+                  {% if mlog.error_details %}<div class="text-danger small">{{ mlog.error_details }}</div>{% endif %}
+                </td>
+                <td class="text-end">
+                  {% if mlog.delivery_status in ['FAILED', 'RETRY_SCHEDULED'] and mlog.channel in ['WHATSAPP', 'SMS'] %}
+                  <button type="button" class="btn btn-sm btn-outline-danger" onclick="retryMessageLog({{ mlog.id }})">
+                    <i class="bi bi-arrow-repeat"></i> Retry
+                  </button>
+                  {% else %}
+                  <span class="text-muted small">&mdash;</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="8" class="text-center text-muted py-3">No WhatsApp/SMS message logs recorded yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Notification Templates Editor -->
+      <div class="card border-0 shadow-sm rounded-4 p-4">
+        <h5 class="fw-bold mb-1"><i class="bi bi-file-earmark-text text-primary me-2"></i>Approved WhatsApp &amp; SMS Templates</h5>
+        <p class="text-muted small mb-3">Customize dynamic template copy without touching backend code. PHI stays out of external copy.</p>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0" style="font-size: 0.83rem;">
+            <thead class="table-light">
+              <tr>
+                <th>Event Type</th>
+                <th>Category</th>
+                <th>WA Template Name</th>
+                <th>Title Template</th>
+                <th>SMS / Message Text</th>
+                <th>Active</th>
+                <th class="text-end">Save</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for tpl in notification_templates %}
+              <tr>
+                <td><code>{{ tpl.event_type }}</code></td>
+                <td>{{ tpl.category }}</td>
+                <td><input type="text" class="form-control form-control-sm" id="tplWaName-{{ tpl.id }}" value="{{ tpl.whatsapp_template_name }}"></td>
+                <td><input type="text" class="form-control form-control-sm" id="tplTitle-{{ tpl.id }}" value="{{ tpl.title_template }}"></td>
+                <td><textarea class="form-control form-control-sm" id="tplSmsBody-{{ tpl.id }}" rows="2">{{ tpl.sms_template_text }}</textarea></td>
+                <td>
+                  <input class="form-check-input" type="checkbox" id="tplActive-{{ tpl.id }}" {% if tpl.is_active %}checked{% endif %}>
+                </td>
+                <td class="text-end">
+                  <button type="button" class="btn btn-sm btn-outline-primary" onclick="saveNotificationTemplate({{ tpl.id }})">Save</button>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
   </div>
 </div>
 
@@ -606,16 +763,20 @@
             <input type="text" id="newProdGeneric" class="form-control" placeholder="e.g., Acetaminophen">
           </div>
           <div class="col-6">
-            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Category</label>
-            <select id="newProdCategory" class="form-select">
-              <option value="Fever & Pain Relief">Fever &amp; Pain Relief</option>
-              <option value="Cardiology">Cardiology</option>
-              <option value="Diabetology">Diabetology</option>
-              <option value="Antibiotics">Antibiotics</option>
-              <option value="Dermatology">Dermatology</option>
-              <option value="Vitamins & Supplements">Vitamins &amp; Supplements</option>
-            </select>
+            <label class="form-label fw-semibold" style="font-size: 0.88rem;">Brand</label>
+            <input type="text" id="newProdBrand" class="form-control" placeholder="e.g., Dolo / Cipla" value="MediNear Generic">
           </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-semibold" style="font-size: 0.88rem;">Category</label>
+          <select id="newProdCategory" class="form-select">
+            <option value="Fever & Pain Relief">Fever &amp; Pain Relief</option>
+            <option value="Cardiac & Blood Pressure">Cardiac &amp; Blood Pressure</option>
+            <option value="Diabetes Care">Diabetes Care</option>
+            <option value="Antibiotics & Anti-Infectives">Antibiotics &amp; Anti-Infectives</option>
+            <option value="Skin & Antiseptics">Skin &amp; Antiseptics</option>
+            <option value="Vitamins & Supplements">Vitamins &amp; Supplements</option>
+          </select>
         </div>
         <div class="row g-2 mb-3">
           <div class="col-6">
@@ -643,6 +804,13 @@
 </div>
 
 <script>
+function getAdminCsrfHeaders(json = true) {
+  const token = window.getCsrfToken ? window.getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
+  const headers = { 'X-CSRFToken': token };
+  if (json) headers['Content-Type'] = 'application/json';
+  return headers;
+}
+
 function openAddProductModal() {
   const el = document.getElementById('addProductModal');
   const modal = new bootstrap.Modal(el);
@@ -652,22 +820,26 @@ function openAddProductModal() {
 async function submitNewProduct() {
   const name = document.getElementById('newProdName').value.trim();
   const generic_name = document.getElementById('newProdGeneric').value.trim();
+  const brand = (document.getElementById('newProdBrand')?.value || '').trim() || 'MediNear Standard';
   const category = document.getElementById('newProdCategory').value;
   const price = parseFloat(document.getElementById('newProdPrice').value) || 0;
   const stock = parseInt(document.getElementById('newProdStock').value) || 0;
   const is_rx = document.getElementById('newProdRx').checked;
 
-  if (!name) {
-    alert('Product name is required.');
+  if (!name || !generic_name) {
+    alert('Product name and generic name are required.');
     return;
   }
 
   try {
     const res = await fetch('/api/admin/products/add', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminCsrfHeaders(true),
       body: JSON.stringify({
-        name, generic_name, category, price, stock,
+        name, generic_name, brand, category,
+        selling_price: price,
+        base_mrp: price,
+        initial_stock: stock,
         is_prescription_required: is_rx
       })
     });
@@ -693,9 +865,9 @@ async function editProduct(id, currentName, currentPrice, currentStock) {
   try {
     const res = await fetch(`/api/admin/products/${id}/update`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminCsrfHeaders(true),
       body: JSON.stringify({
-        price: parseFloat(newPrice),
+        selling_price: parseFloat(newPrice),
         stock: parseInt(newStock)
       })
     });
@@ -713,7 +885,10 @@ async function editProduct(id, currentName, currentPrice, currentStock) {
 async function deleteProduct(id) {
   if (confirm(`Are you sure you want to delete Product #${id}?`)) {
     try {
-      const res = await fetch(`/api/admin/products/${id}/delete`, { method: 'POST' });
+      const res = await fetch(`/api/admin/products/${id}/delete`, {
+        method: 'POST',
+        headers: getAdminCsrfHeaders(false)
+      });
       const data = await res.json();
       if (data.success) {
         window.location.reload();
@@ -731,9 +906,9 @@ async function reviewPrescription(rxId, status) {
   if (notes === null) return;
 
   try {
-    const res = await fetch(`/api/prescriptions/${rxId}/review`, {
+    const res = await fetch(`/api/prescription/${rxId}/review`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminCsrfHeaders(true),
       body: JSON.stringify({ status, notes })
     });
     const data = await res.json();
@@ -755,7 +930,7 @@ async function resolveComplaint(ticketNumber) {
   try {
     const res = await fetch(`/api/admin/complaints/${ticketNumber}/resolve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminCsrfHeaders(true),
       body: JSON.stringify({ resolution_notes: notes })
     });
     const data = await res.json();
@@ -775,7 +950,7 @@ async function changeUserRole(userId, newRole) {
     try {
       const res = await fetch(`/api/admin/users/${userId}/role`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminCsrfHeaders(true),
         body: JSON.stringify({ role: newRole })
       });
       const data = await res.json();
@@ -798,7 +973,7 @@ async function refundPayment(paymentId) {
   try {
     const res = await fetch(`/api/payments/${paymentId}/refund`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminCsrfHeaders(true),
       body: JSON.stringify({ reason })
     });
     const data = await res.json();
@@ -810,6 +985,42 @@ async function refundPayment(paymentId) {
     }
   } catch (err) {
     console.error(err);
+  }
+}
+
+async function retryMessageLog(logId) {
+  try {
+    const res = await fetch(`/api/admin/notifications/retry/${logId}`, {
+      method: 'POST',
+      headers: getAdminCsrfHeaders(true),
+    });
+    const data = await res.json();
+    alert(data.message || (data.success ? 'Retry succeeded.' : 'Retry failed.'));
+    window.location.href = '/admin?tab=comms';
+  } catch (err) {
+    console.error(err);
+    alert('Network error retrying message.');
+  }
+}
+
+async function saveNotificationTemplate(tplId) {
+  const payload = {
+    whatsapp_template_name: document.getElementById(`tplWaName-${tplId}`)?.value || '',
+    title_template: document.getElementById(`tplTitle-${tplId}`)?.value || '',
+    sms_template_text: document.getElementById(`tplSmsBody-${tplId}`)?.value || '',
+    is_active: !!document.getElementById(`tplActive-${tplId}`)?.checked,
+  };
+  try {
+    const res = await fetch(`/api/admin/notifications/templates/${tplId}/update`, {
+      method: 'POST',
+      headers: getAdminCsrfHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    alert(data.message || (data.success ? 'Template updated.' : 'Error saving template.'));
+  } catch (err) {
+    console.error(err);
+    alert('Network error updating template.');
   }
 }
 </script>

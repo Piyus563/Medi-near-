@@ -102,49 +102,52 @@
 
         <!-- 3. Payment Method Card -->
         <div class="card border shadow-sm rounded-4 p-4 mb-4">
-          <h2 class="h5 fw-bold mb-3 d-flex align-items-center gap-2">
-            <span class="badge bg-primary rounded-circle" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">{% if cart.requires_prescription %}3{% else %}2{% endif %}</span>
-            Payment Mode (Simulated for Prototype)
-          </h2>
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h2 class="h5 fw-bold mb-0 d-flex align-items-center gap-2">
+              <span class="badge bg-primary rounded-circle" style="width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;">{% if cart.requires_prescription %}3{% else %}2{% endif %}</span>
+              Payment Method
+            </h2>
+            <span class="badge bg-info-subtle text-info border border-info-subtle">
+              <i class="bi bi-shield-lock-fill me-1"></i> Razorpay Test Mode &amp; COD
+            </span>
+          </div>
+
+          {% if not razorpay_configured %}
+            <div class="alert alert-warning py-2 px-3 small mb-3">
+              <i class="bi bi-key-fill me-1"></i> <strong>Razorpay Test Keys Not Set:</strong> Configure <code>RAZORPAY_KEY_ID</code> (<code>rzp_test_...</code>) and <code>RAZORPAY_KEY_SECRET</code> in your <code>.env</code> file to launch Razorpay Checkout, or choose Cash on Delivery below.
+            </div>
+          {% endif %}
 
           <div class="d-flex flex-column gap-2">
             <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between bg-light">
               <div>
-                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payUpi" value="SIMULATED_UPI" checked>
-                <label class="form-check-label fw-bold" for="payUpi">
-                  <i class="bi bi-phone text-success"></i> Simulated UPI / QR (Google Pay, PhonePe, Paytm)
+                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payRazorpay" value="RAZORPAY" checked>
+                <label class="form-check-label fw-bold" for="payRazorpay">
+                  <i class="bi bi-credit-card-2-front text-primary me-1"></i> Pay Online via Razorpay (UPI, Cards, NetBanking, Wallets)
                 </label>
-                <div class="text-muted small ps-4">Instant payment test simulation for Siliguri quick-commerce.</div>
+                <div class="text-muted small ps-4">Official Razorpay Standard Checkout (INR &bull; Test Mode &bull; Cryptographic Server Verification).</div>
               </div>
-              <span class="badge bg-success-subtle text-success">Recommended</span>
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Test Mode</span>
             </div>
 
             <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
               <div>
                 <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payCod" value="CASH_ON_DELIVERY">
                 <label class="form-check-label fw-bold" for="payCod">
-                  <i class="bi bi-cash-stack text-warning"></i> Cash on Delivery (COD)
+                  <i class="bi bi-cash-stack text-success me-1"></i> Cash on Delivery (COD)
                 </label>
-                <div class="text-muted small ps-4">Pay rider in cash or UPI at the time of doorstep delivery.</div>
+                <div class="text-muted small ps-4">Pay rider in cash or UPI upon doorstep delivery. Remains unpaid until delivered.</div>
               </div>
               <span class="badge bg-light text-dark border">Available</span>
-            </div>
-
-            <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
-              <div>
-                <input class="form-check-input ms-0 me-3" type="radio" name="paymentMethod" id="payCard" value="SIMULATED_CARD">
-                <label class="form-check-label fw-bold" for="payCard">
-                  <i class="bi bi-credit-card text-primary"></i> Credit / Debit Card (Simulated)
-                </label>
-                <div class="text-muted small ps-4">Safe mock card transaction with instant confirmation.</div>
-              </div>
-              <span class="badge bg-light text-dark border">Mock Mode</span>
             </div>
           </div>
         </div>
 
+        <!-- Payment Loading / Error / Retry Alert -->
+        <div id="paymentStatusBanner" class="alert d-none mb-3" role="alert"></div>
+
         <button type="submit" class="btn btn-primary-teal btn-lg w-100 fw-bold py-3 shadow-sm d-flex align-items-center justify-content-center gap-2" id="placeOrderBtn">
-          <i class="bi bi-shield-check"></i> Place Order &bull; ₹{{ "%.2f"|format(total_amount) }}
+          <i class="bi bi-shield-check"></i> <span id="placeOrderBtnText">Pay Online &bull; ₹{{ "%.2f"|format(total_amount) }}</span>
         </button>
       </form>
     </div>
@@ -164,7 +167,7 @@
               </div>
             </div>
             <ul class="list-unstyled mb-0" style="font-size: 0.82rem;">
-              {% for item in p_data.items %}
+              {% for item in p_data['items'] %}
                 <li class="d-flex justify-content-between py-1 border-top border-secondary border-opacity-10">
                   <span class="text-truncate" style="max-width: 170px;">{{ item.quantity }}x {{ item.product.name }}</span>
                   <span class="fw-semibold">₹{{ "%.2f"|format(item.total_price) }}</span>
@@ -203,7 +206,11 @@
 {% endblock %}
 
 {% block scripts %}
+<!-- Official Razorpay Standard Checkout Script -->
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
+  const TOTAL_AMOUNT_STR = '{{ "%.2f"|format(total_amount) }}';
+
   function selectAddress(card, street, locality, pincode, name, phone) {
     document.querySelectorAll('.address-card').forEach(c => {
       c.classList.remove('border-primary', 'bg-primary-subtle', 'bg-opacity-10');
@@ -218,25 +225,112 @@
     }
   }
 
+  function updatePayButtonLabel() {
+    const selected = document.querySelector('input[name="paymentMethod"]:checked')?.value;
+    const btnText = document.getElementById('placeOrderBtnText');
+    if (!btnText) return;
+    if (selected === 'RAZORPAY') {
+      btnText.innerHTML = `Pay Online &bull; ₹${TOTAL_AMOUNT_STR}`;
+    } else {
+      btnText.innerHTML = `Place COD Order &bull; ₹${TOTAL_AMOUNT_STR}`;
+    }
+  }
+
+  document.querySelectorAll('input[name="paymentMethod"]').forEach(radio => {
+    radio.addEventListener('change', updatePayButtonLabel);
+  });
+
+  function showPaymentStatus(msg, type = 'danger') {
+    const banner = document.getElementById('paymentStatusBanner');
+    if (!banner) return;
+    banner.className = `alert alert-${type} mb-3 small`;
+    banner.innerHTML = msg;
+    banner.classList.remove('d-none');
+  }
+
+  function resetPayButton() {
+    const btn = document.getElementById('placeOrderBtn');
+    const selected = document.querySelector('input[name="paymentMethod"]:checked')?.value;
+    const label = selected === 'RAZORPAY' ? `Pay Online &bull; ₹${TOTAL_AMOUNT_STR}` : `Place COD Order &bull; ₹${TOTAL_AMOUNT_STR}`;
+    btn.innerHTML = '<i class="bi bi-shield-check"></i> <span id="placeOrderBtnText"></span>';
+    const lblSpan = btn.querySelector('#placeOrderBtnText');
+    if (lblSpan) lblSpan.innerHTML = label;
+    btn.disabled = false;
+  }
+
+  async function reportRazorpayFailure(rzpOrderId, rzpPaymentId, reason, cancelled) {
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    try {
+      await fetch('/api/payment/failure', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfToken
+        },
+        body: JSON.stringify({
+          razorpay_order_id: rzpOrderId,
+          razorpay_payment_id: rzpPaymentId || null,
+          reason: reason,
+          cancelled: cancelled
+        })
+      });
+    } catch (e) {
+      console.error('Failed to report payment failure:', e);
+    }
+  }
+
   document.getElementById('checkoutForm').addEventListener('submit', async function(e) {
     e.preventDefault();
     const btn = document.getElementById('placeOrderBtn');
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Processing Order...';
-    btn.disabled = true;
+    const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked').value;
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 
     const payload = {
       recipient_name: document.getElementById('recipientName').value,
       recipient_phone: document.getElementById('recipientPhone').value,
       delivery_address: document.getElementById('streetAddress').value,
       locality: document.getElementById('localitySelect').value,
-      payment_method: document.querySelector('input[name="paymentMethod"]:checked').value,
+      payment_method: paymentMethod,
       prescription_id: document.getElementById('prescriptionSelect') ? document.getElementById('prescriptionSelect').value : null
     };
 
-    const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    const banner = document.getElementById('paymentStatusBanner');
+    if (banner) banner.classList.add('d-none');
+
+    // Cash on Delivery Flow (Does NOT call Razorpay)
+    if (paymentMethod === 'CASH_ON_DELIVERY') {
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Placing COD Order...';
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/checkout', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+          window.location.href = data.redirect_url;
+        } else {
+          resetPayButton();
+          showPaymentStatus(`<i class="bi bi-exclamation-triangle-fill me-1"></i> ${data.message || 'Error creating COD order.'}`, 'danger');
+        }
+      } catch (err) {
+        resetPayButton();
+        showPaymentStatus('<i class="bi bi-wifi-off me-1"></i> Network error while placing COD order.', 'danger');
+      }
+      return;
+    }
+
+    // Razorpay Standard Checkout Flow (Test Mode)
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Creating Secure Payment Order...';
+    btn.disabled = true;
 
     try {
-      const res = await fetch('/api/checkout', {
+      const res = await fetch('/api/payment/create-order', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -244,18 +338,84 @@
         },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (data.success) {
-        window.location.href = data.redirect_url;
-      } else {
-        btn.innerHTML = '<i class="bi bi-shield-check"></i> Place Order';
-        btn.disabled = false;
-        alert(data.message || 'Error creating order.');
+      const orderData = await res.json();
+
+      if (!orderData.success) {
+        resetPayButton();
+        showPaymentStatus(`<i class="bi bi-exclamation-triangle-fill me-1"></i> ${orderData.message || 'Unable to initiate Razorpay order.'}`, 'danger');
+        return;
       }
+
+      if (typeof Razorpay === 'undefined') {
+        await reportRazorpayFailure(orderData.razorpay_order_id, null, 'Razorpay Checkout JS failed to load.', false);
+        resetPayButton();
+        showPaymentStatus('<i class="bi bi-exclamation-circle-fill me-1"></i> Razorpay Checkout script could not load. Please check your internet connection or select Cash on Delivery.', 'danger');
+        return;
+      }
+
+      let paymentHandled = false;
+      const options = {
+        key: orderData.key_id,
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'MediNear AI Pharmacy',
+        description: `Order ${orderData.order_number} (Test Mode)`,
+        order_id: orderData.razorpay_order_id,
+        prefill: orderData.prefill || {},
+        theme: { color: '#087F8C' },
+        modal: {
+          ondismiss: async function() {
+            if (paymentHandled) return;
+            await reportRazorpayFailure(orderData.razorpay_order_id, null, 'Checkout cancelled by user before completing payment.', true);
+            resetPayButton();
+            showPaymentStatus('<i class="bi bi-info-circle-fill me-1"></i> Payment cancelled. Your cart has been preserved — click <strong>Pay Online</strong> to retry.', 'warning');
+          }
+        },
+        handler: async function(response) {
+          paymentHandled = true;
+          btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Verifying Payment Signature...';
+          try {
+            const verifyRes = await fetch('/api/payment/verify', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfToken
+              },
+              body: JSON.stringify({
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_signature: response.razorpay_signature
+              })
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyRes.ok && verifyData.success) {
+              showPaymentStatus('<i class="bi bi-check-circle-fill me-1"></i> Payment verified! Redirecting to order tracking...', 'success');
+              window.location.href = verifyData.redirect_url;
+            } else {
+              resetPayButton();
+              showPaymentStatus(`<i class="bi bi-shield-x me-1"></i> Verification failed: ${verifyData.message || 'Unable to verify signature.'} You can retry payment.`, 'danger');
+            }
+          } catch (vErr) {
+            resetPayButton();
+            showPaymentStatus('<i class="bi bi-wifi-off me-1"></i> Network error verifying payment. Please do not double-pay; check My Orders.', 'danger');
+          }
+        }
+      };
+
+      const rzp = new Razorpay(options);
+      rzp.on('payment.failed', async function(resp) {
+        paymentHandled = true;
+        const reason = (resp.error && resp.error.description) ? resp.error.description : 'Payment declined by Razorpay test gateway.';
+        const payId = resp.error && resp.error.metadata ? resp.error.metadata.payment_id : null;
+        await reportRazorpayFailure(orderData.razorpay_order_id, payId, reason, false);
+        resetPayButton();
+        showPaymentStatus(`<i class="bi bi-x-octagon-fill me-1"></i> Payment Failed: ${reason}. Your cart is still available — click <strong>Pay Online</strong> to retry.`, 'danger');
+      });
+
+      rzp.open();
     } catch (err) {
-      btn.innerHTML = '<i class="bi bi-shield-check"></i> Place Order';
-      btn.disabled = false;
-      alert('Network error while processing order.');
+      resetPayButton();
+      showPaymentStatus('<i class="bi bi-wifi-off me-1"></i> Network error creating payment order.', 'danger');
       console.error(err);
     }
   });

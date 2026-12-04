@@ -14,14 +14,6 @@ function initHealthHub() {
   // ---------------------------------------------------------------------------
   // 1. Tab Navigation & URL Synchronization
   // ---------------------------------------------------------------------------
-  const urlParams = new URLSearchParams(window.location.search);
-  const requestedTab = urlParams.get('tab') || 'companion';
-  const triggerTabBtn = document.querySelector(`#hubTabs button[data-tab="${requestedTab}"]`);
-  if (triggerTabBtn) {
-    const tab = new bootstrap.Tab(triggerTabBtn);
-    tab.show();
-  }
-
   document.querySelectorAll('#hubTabs button[data-bs-toggle="pill"]').forEach(btn => {
     btn.addEventListener('shown.bs.tab', (e) => {
       const tabName = e.target.getAttribute('data-tab');
@@ -31,7 +23,8 @@ function initHealthHub() {
         window.history.replaceState({}, '', newUrl);
 
         if (tabName === 'reports') {
-          loadReportTrends();
+          const markerSel = document.getElementById('trendBiomarkerSelect');
+          loadReportTrends(markerSel ? markerSel.value : 'Total Cholesterol');
         } else if (tabName === 'history') {
           loadHealthHistory();
         }
@@ -39,14 +32,225 @@ function initHealthHub() {
     });
   });
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const requestedTab = urlParams.get('tab') || 'companion';
+  const triggerTabBtn = document.querySelector(`#hubTabs button[data-tab="${requestedTab}"]`);
+  if (triggerTabBtn) {
+    const tab = new bootstrap.Tab(triggerTabBtn);
+    tab.show();
+    if (requestedTab === 'reports') {
+      const markerSel = document.getElementById('trendBiomarkerSelect');
+      loadReportTrends(markerSel ? markerSel.value : 'Total Cholesterol');
+    } else if (requestedTab === 'history') {
+      loadHealthHistory();
+    }
+  }
+
   // ---------------------------------------------------------------------------
-  // 2. Module 1: AI Personal Health Companion
+  // 2. Module 1: AI Personal Health Companion (Voice + Multilingual Enabled)
   // ---------------------------------------------------------------------------
   const companionForm = document.getElementById('companionChatForm');
   const companionInput = document.getElementById('companionUserInput');
   const companionMessages = document.getElementById('companionMessages');
   const companionLangGroup = document.getElementById('companionLangGroup');
+  const btnCompanionMic = document.getElementById('btnCompanionMic');
+  const btnCompanionStopMic = document.getElementById('btnCompanionStopMic');
+  const btnCompanionRetryMic = document.getElementById('btnCompanionRetryMic');
+  const companionVoiceStatusBar = document.getElementById('companionVoiceStatusBar');
+  const companionVoiceWave = document.getElementById('companionVoiceWave');
+  const companionVoiceStatusText = document.getElementById('companionVoiceStatusText');
+  const companionVoicePreviewHint = document.getElementById('companionVoicePreviewHint');
+  const btnCompanionMuteVoice = document.getElementById('btnCompanionMuteVoice');
+  const btnCompanionStopVoice = document.getElementById('btnCompanionStopVoice');
+
   let companionLang = 'en';
+  let companionIsRecording = false;
+  let companionVoiceEnabled = true;
+  let companionRecognition = null;
+
+  function getSpeechLocale(lang) {
+    if (lang === 'hi') return 'hi-IN';
+    if (lang === 'bn') return 'bn-IN';
+    if (lang === 'hinglish') return 'en-IN';
+    return 'en-IN';
+  }
+
+  function showCompanionVoiceStatus(msg, state = 'info', showPreviewHint = false) {
+    if (!companionVoiceStatusBar || !companionVoiceStatusText) return;
+    companionVoiceStatusBar.classList.remove('d-none', 'alert-light', 'alert-danger', 'alert-success', 'alert-info');
+    if (state === 'error') {
+      companionVoiceStatusBar.classList.add('alert-danger');
+      if (btnCompanionRetryMic) btnCompanionRetryMic.classList.remove('d-none');
+    } else if (state === 'listening') {
+      companionVoiceStatusBar.classList.add('alert-info');
+      if (btnCompanionRetryMic) btnCompanionRetryMic.classList.add('d-none');
+    } else if (state === 'ready') {
+      companionVoiceStatusBar.classList.add('alert-success');
+      if (btnCompanionRetryMic) btnCompanionRetryMic.classList.add('d-none');
+    } else {
+      companionVoiceStatusBar.classList.add('alert-light');
+    }
+    companionVoiceStatusText.textContent = msg;
+    if (companionVoicePreviewHint) {
+      companionVoicePreviewHint.classList.toggle('d-none', !showPreviewHint);
+    }
+  }
+
+  function stopCompanionTTS() {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    if (btnCompanionStopVoice) btnCompanionStopVoice.classList.add('d-none');
+  }
+
+  function speakCompanionText(text, lang = 'en') {
+    if (!companionVoiceEnabled || !window.speechSynthesis) return;
+    stopCompanionTTS();
+    const cleanText = (text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanText) return;
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = getSpeechLocale(lang);
+    utterance.rate = 0.96;
+
+    const voices = window.speechSynthesis.getVoices();
+    const match = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2).toLowerCase()));
+    if (match) utterance.voice = match;
+
+    utterance.onstart = () => {
+      if (btnCompanionStopVoice) btnCompanionStopVoice.classList.remove('d-none');
+    };
+    utterance.onend = () => {
+      if (btnCompanionStopVoice) btnCompanionStopVoice.classList.add('d-none');
+    };
+    utterance.onerror = () => {
+      if (btnCompanionStopVoice) btnCompanionStopVoice.classList.add('d-none');
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  // Initialize Web Speech API for Companion
+  const CompanionSpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (CompanionSpeechRec && btnCompanionMic) {
+    companionRecognition = new CompanionSpeechRec();
+    companionRecognition.continuous = false;
+    companionRecognition.interimResults = true;
+
+    companionRecognition.onstart = () => {
+      companionIsRecording = true;
+      btnCompanionMic.classList.add('btn-danger', 'text-white');
+      btnCompanionMic.classList.remove('btn-outline-secondary');
+      if (btnCompanionStopMic) btnCompanionStopMic.classList.remove('d-none');
+      if (companionVoiceWave) companionVoiceWave.classList.remove('d-none');
+      showCompanionVoiceStatus(`Listening (${getSpeechLocale(companionLang)})... Speak clearly.`, 'listening', false);
+    };
+
+    companionRecognition.onresult = (event) => {
+      let transcript = '';
+      let isFinal = false;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+        if (event.results[i].isFinal) isFinal = true;
+      }
+      if (companionInput && transcript.trim()) {
+        companionInput.value = transcript.trim();
+        if (isFinal) {
+          showCompanionVoiceStatus('Speech recognized! You can edit the text below before clicking Ask AI.', 'ready', true);
+          companionInput.focus();
+        } else {
+          showCompanionVoiceStatus(`Hearing: "${transcript.trim()}"`, 'listening', false);
+        }
+      }
+    };
+
+    companionRecognition.onerror = (event) => {
+      stopCompanionRecordingUI();
+      let errMsg = 'Could not recognize speech. Please try again or type your symptoms.';
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        errMsg = 'Microphone permission denied. Please allow mic access or use text input.';
+      } else if (event.error === 'no-speech') {
+        errMsg = 'No speech detected. Click Retry and speak close to your microphone.';
+      } else if (event.error === 'network') {
+        errMsg = 'Speech service network error. Click Retry or continue typing.';
+      }
+      showCompanionVoiceStatus(errMsg, 'error', false);
+    };
+
+    companionRecognition.onend = () => {
+      stopCompanionRecordingUI();
+    };
+  } else if (btnCompanionMic) {
+    btnCompanionMic.title = 'Voice recognition unavailable in this browser — text chat fallback active';
+    btnCompanionMic.addEventListener('click', () => {
+      showCompanionVoiceStatus('Browser speech recognition is unavailable here. Please use the text box below.', 'error', false);
+      if (companionInput) companionInput.focus();
+    });
+  }
+
+  function startCompanionRecording() {
+    if (!companionRecognition) return;
+    stopCompanionTTS();
+    companionRecognition.lang = getSpeechLocale(companionLang);
+    try {
+      companionRecognition.start();
+    } catch (e) {
+      showCompanionVoiceStatus('Microphone is busy. Click Retry to start again.', 'error', false);
+    }
+  }
+
+  function stopCompanionRecordingUI() {
+    companionIsRecording = false;
+    if (btnCompanionMic) {
+      btnCompanionMic.classList.remove('btn-danger', 'text-white');
+      btnCompanionMic.classList.add('btn-outline-secondary');
+    }
+    if (btnCompanionStopMic) btnCompanionStopMic.classList.add('d-none');
+    if (companionVoiceWave) companionVoiceWave.classList.add('d-none');
+  }
+
+  if (companionRecognition && btnCompanionMic) {
+    btnCompanionMic.addEventListener('click', () => {
+      if (companionIsRecording) {
+        try { companionRecognition.stop(); } catch (e) {}
+        stopCompanionRecordingUI();
+      } else {
+        startCompanionRecording();
+      }
+    });
+  }
+
+  if (btnCompanionStopMic) {
+    btnCompanionStopMic.addEventListener('click', () => {
+      if (companionRecognition) {
+        try { companionRecognition.stop(); } catch (e) {}
+      }
+      stopCompanionRecordingUI();
+      showCompanionVoiceStatus('Recording stopped. Edit recognized text below if needed and click Ask AI.', 'info', true);
+    });
+  }
+
+  if (btnCompanionRetryMic) {
+    btnCompanionRetryMic.addEventListener('click', () => {
+      startCompanionRecording();
+    });
+  }
+
+  if (btnCompanionMuteVoice) {
+    btnCompanionMuteVoice.addEventListener('click', () => {
+      companionVoiceEnabled = !companionVoiceEnabled;
+      if (!companionVoiceEnabled) {
+        stopCompanionTTS();
+        btnCompanionMuteVoice.innerHTML = '<i class="bi bi-volume-mute-fill text-danger"></i> <span class="d-none d-md-inline">Voice Off</span>';
+      } else {
+        btnCompanionMuteVoice.innerHTML = '<i class="bi bi-volume-up-fill text-success"></i> <span class="d-none d-md-inline">Voice On</span>';
+      }
+    });
+  }
+
+  if (btnCompanionStopVoice) {
+    btnCompanionStopVoice.addEventListener('click', stopCompanionTTS);
+  }
 
   if (companionLangGroup) {
     companionLangGroup.querySelectorAll('.btn-lang').forEach(btn => {
@@ -77,6 +281,8 @@ function initHealthHub() {
       const message = companionInput.value.trim();
       if (!message) return;
 
+      if (companionVoiceStatusBar) companionVoiceStatusBar.classList.add('d-none');
+
       // Append user bubble
       appendChatBubble('user', message);
       companionInput.value = '';
@@ -85,7 +291,7 @@ function initHealthHub() {
       // Show typing indicator
       const typingEl = document.createElement('div');
       typingEl.className = 'chat-bubble ai typing-indicator-bubble text-muted';
-      typingEl.innerHTML = '<i class="bi bi-robot me-1"></i> MediNear AI analyzing health context...';
+      typingEl.innerHTML = '<span class="spinner-border spinner-border-sm me-2 text-primary"></span> MediNear AI analyzing health context...';
       companionMessages.appendChild(typingEl);
       companionMessages.scrollTop = companionMessages.scrollHeight;
 
@@ -108,6 +314,7 @@ function initHealthHub() {
 
         if (data.reply_text) {
           appendAiResponse(data);
+          speakCompanionText(data.reply_text, companionLang);
         } else {
           appendChatBubble('ai', data.message || 'I could not process that request. Please try again.');
         }
@@ -181,14 +388,28 @@ function initHealthHub() {
       `;
     }
 
-    // Medical disclaimer
+    // Medical disclaimer & TTS controls
     const disclaimerHtml = `
-      <div class="mt-2 text-muted" style="font-size: 0.72rem; line-height: 1.3;">
-        <i class="bi bi-info-circle me-1"></i> ${escapeHtml(data.disclaimer || '')}
+      <div class="mt-2 pt-2 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="text-muted" style="font-size: 0.72rem; line-height: 1.3; flex: 1;">
+          <i class="bi bi-info-circle me-1"></i> ${escapeHtml(data.disclaimer || '')}
+        </div>
+        <div class="d-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 btn-hub-speak" title="Listen via Text-to-Speech" style="font-size: 0.74rem;">
+            <i class="bi bi-volume-up-fill"></i> Listen
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 btn-hub-stop-speak" title="Stop Voice Playback" style="font-size: 0.74rem;">
+            <i class="bi bi-stop-circle"></i> Stop
+          </button>
+        </div>
       </div>
     `;
 
     wrapper.innerHTML = emergencyAlertHtml + formattedText + contextHtml + doctorsHtml + disclaimerHtml;
+    const speakBtn = wrapper.querySelector('.btn-hub-speak');
+    const stopBtn = wrapper.querySelector('.btn-hub-stop-speak');
+    if (speakBtn) speakBtn.addEventListener('click', () => speakCompanionText(data.reply_text, companionLang));
+    if (stopBtn) stopBtn.addEventListener('click', stopCompanionTTS);
     companionMessages.appendChild(wrapper);
     companionMessages.scrollTop = companionMessages.scrollHeight;
   }
@@ -274,14 +495,19 @@ function initHealthHub() {
         });
         const data = await res.json();
         if (data.success) {
-          showToast('Medical report analyzed and saved successfully.', 'success');
+          const count = data.report?.total_tests_count ?? 0;
+          if (count > 0) {
+            showToast(`Analyzed report: ${count} biomarker parameter(s) extracted.`, 'success');
+          } else {
+            showToast('Report uploaded, but no standard tabular lab values were recognized. Check the file preview in Analysis.', 'warning', 6000);
+          }
           const modal = bootstrap.Modal.getInstance(document.getElementById('uploadReportModal'));
           if (modal) modal.hide();
           setTimeout(() => {
             const newUrl = new URL(window.location);
             newUrl.searchParams.set('tab', 'reports');
             window.location.href = newUrl.toString();
-          }, 800);
+          }, 900);
         } else {
           showToast(data.message || 'Upload analysis failed.', 'danger');
           if (submitBtn) {
@@ -390,15 +616,84 @@ function initHealthHub() {
           </table>
         </div>
 
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top">
-          <a href="/reports/file/${rep.id}" target="_blank" class="btn btn-sm btn-outline-dark">
-            <i class="bi bi-file-earmark-arrow-down me-1"></i> View Original File
-          </a>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top mb-2">
+          <div class="d-flex gap-2 flex-wrap">
+            <a href="/reports/file/${rep.id}" target="_blank" class="btn btn-sm btn-outline-dark">
+              <i class="bi bi-file-earmark-arrow-down me-1"></i> View Original File
+            </a>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="btnReanalyzeReport" data-report-id="${rep.id}">
+              <i class="bi bi-arrow-clockwise me-1"></i> Re-Analyze File
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteReport" data-report-id="${rep.id}">
+              <i class="bi bi-trash3 me-1"></i> Delete
+            </button>
+          </div>
           <button type="button" class="btn btn-sm btn-primary" onclick="window.print()">
             <i class="bi bi-printer me-1"></i> Print Summary
           </button>
         </div>
+
+        ${rep.extracted_text_preview ? `
+          <details class="mt-2 bg-light border rounded-3 p-2">
+            <summary class="small fw-semibold text-secondary" style="cursor: pointer;">
+              <i class="bi bi-file-text me-1"></i> View Raw Extracted OCR / PDF Text
+            </summary>
+            <pre class="mb-0 mt-2 p-2 bg-white border rounded small" style="max-height: 180px; overflow-y: auto; white-space: pre-wrap; font-size: 0.76rem;">${escapeHtml(rep.extracted_text_preview)}</pre>
+          </details>
+        ` : ''}
       `;
+
+      const reanalyzeBtn = document.getElementById('btnReanalyzeReport');
+      if (reanalyzeBtn) {
+        reanalyzeBtn.addEventListener('click', async () => {
+          reanalyzeBtn.disabled = true;
+          reanalyzeBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Re-analyzing...';
+          try {
+            const r = await fetch(`/api/reports/${rep.id}/reanalyze`, {
+              method: 'POST',
+              headers: { 'X-CSRFToken': csrfToken }
+            });
+            const j = await r.json();
+            if (j.success && j.report) {
+              showToast(j.message || 'Report re-analyzed.', 'success');
+              renderReportDetailModal(j.report);
+            } else {
+              showToast(j.message || 'Re-analysis failed.', 'danger');
+            }
+          } catch (err) {
+            showToast('Network error during re-analysis.', 'danger');
+          }
+        });
+      }
+
+      const deleteBtn = document.getElementById('btnDeleteReport');
+      if (deleteBtn) {
+        deleteBtn.addEventListener('click', async () => {
+          if (!confirm('Delete this medical report permanently?')) return;
+          deleteBtn.disabled = true;
+          try {
+            const r = await fetch(`/api/reports/${rep.id}`, {
+              method: 'DELETE',
+              headers: { 'X-CSRFToken': csrfToken }
+            });
+            const j = await r.json();
+            if (j.success) {
+              showToast('Report deleted.', 'info');
+              setTimeout(() => {
+                const newUrl = new URL(window.location);
+                newUrl.searchParams.set('tab', 'reports');
+                window.location.href = newUrl.toString();
+              }, 500);
+            } else {
+              showToast(j.message || 'Could not delete report.', 'danger');
+              deleteBtn.disabled = false;
+            }
+          } catch (err) {
+            showToast('Network error deleting report.', 'danger');
+            deleteBtn.disabled = false;
+          }
+        });
+      }
     }
   }
 
@@ -411,14 +706,20 @@ function initHealthHub() {
     });
   }
 
-  async function loadReportTrends(markerName = 'Hemoglobin') {
+  async function loadReportTrends(markerName = 'Total Cholesterol') {
     const canvas = document.getElementById('reportTrendCanvas');
     if (!canvas || typeof Chart === 'undefined') return;
 
     try {
       const res = await fetch(`/api/reports/compare?test_name=${encodeURIComponent(markerName)}`);
       const data = await res.json();
-      if (!data.trends || data.trends.length === 0) return;
+      if (!data.trends || data.trends.length === 0) {
+        if (trendChartInstance) {
+          trendChartInstance.destroy();
+          trendChartInstance = null;
+        }
+        return;
+      }
 
       const labels = data.trends.map(t => t.date);
       const values = data.trends.map(t => t.measured_value);

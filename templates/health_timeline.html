@@ -1,0 +1,272 @@
+{% extends 'base.html' %}
+
+{% block title %}Smart Health Timeline & Biomarker Comparator — MediNear AI 2.0{% endblock %}
+
+{% block extra_css %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Top Breadcrumb & Header -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-1 small">
+          <li class="breadcrumb-item"><a href="{{ url_for('index') }}" class="text-decoration-none">Home</a></li>
+          <li class="breadcrumb-item"><a href="{{ url_for('health_hub_view') }}" class="text-decoration-none">Health Hub</a></li>
+          <li class="breadcrumb-item active" aria-current="page">Smart Health Timeline</li>
+        </ol>
+      </nav>
+      <h1 class="h3 fw-bold text-dark mb-0">
+        <i class="bi bi-clock-history text-primary me-2"></i> Smart Health Timeline
+      </h1>
+      <p class="text-muted small mb-0">Chronological multi-source health history, vitals monitoring, and multi-report comparative biomarker analysis.</p>
+    </div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-primary-teal btn-sm" data-bs-toggle="modal" data-bs-target="#logVitalsModal">
+        <i class="bi bi-heart-pulse-fill me-1"></i> Log Health Vitals
+      </button>
+      <a href="{{ url_for('prescription_scanner_view') }}" class="btn btn-outline-teal btn-sm">
+        <i class="bi bi-file-earmark-medical me-1"></i> Scan Prescription
+      </a>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Chronological Multi-Source Timeline -->
+    <div class="col-lg-7">
+      <div class="card border-0 shadow-sm rounded-4 p-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 pb-2 border-bottom">
+          <h5 class="fw-bold text-dark mb-0">
+            <i class="bi bi-journal-medical text-primary me-2"></i> Chronological Health Events
+          </h5>
+
+          <!-- Category Filters -->
+          <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-outline-primary active timeline-category-filter" data-category="all">All</button>
+            <button type="button" class="btn btn-outline-primary timeline-category-filter" data-category="report">Reports</button>
+            <button type="button" class="btn btn-outline-primary timeline-category-filter" data-category="prescription">Rx</button>
+            <button type="button" class="btn btn-outline-primary timeline-category-filter" data-category="appointment">Visits</button>
+            <button type="button" class="btn btn-outline-primary timeline-category-filter" data-category="vital">Vitals</button>
+          </div>
+        </div>
+
+        <!-- Timeline Container -->
+        <div class="health-timeline-container" id="timelineListContainer">
+          {% if timeline and timeline.events %}
+            {% for ev in timeline.events %}
+              <div class="timeline-event-item" data-category="{{ ev.category }}">
+                <!-- Icon Marker -->
+                <div class="timeline-marker-icon {{ ev.category }}">
+                  <i class="bi {{ ev.icon }}"></i>
+                </div>
+
+                <!-- Event Card Content -->
+                <div class="timeline-card-content">
+                  <div class="d-flex justify-content-between align-items-start mb-1">
+                    <span class="badge bg-light text-dark border text-uppercase" style="font-size: 0.68rem;">{{ ev.category }}</span>
+                    <span class="text-muted small" style="font-size: 0.78rem;">{{ ev.date }}</span>
+                  </div>
+                  <h6 class="fw-bold text-dark mb-1">{{ ev.title }}</h6>
+                  <p class="text-muted small mb-2">{{ ev.description }}</p>
+
+                  {% if ev.meta and ev.meta.status %}
+                    <span class="badge bg-success-subtle text-success small">{{ ev.meta.status }}</span>
+                  {% endif %}
+                  {% if ev.meta and ev.meta.doctor %}
+                    <span class="badge bg-light text-secondary border small"><i class="bi bi-person-fill"></i> {{ ev.meta.doctor }}</span>
+                  {% endif %}
+                  {% if ev.meta and ev.meta.hospital %}
+                    <span class="badge bg-light text-secondary border small"><i class="bi bi-hospital"></i> {{ ev.meta.hospital }}</span>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="text-center py-5 text-muted">
+              <i class="bi bi-calendar-heart display-6 text-muted mb-2 d-block"></i>
+              No recorded health events yet. Upload a report, scan a prescription, or log vitals to build your timeline.
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Multi-Report Comparative Biomarker Analyzer -->
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
+        <h5 class="fw-bold text-dark mb-2">
+          <i class="bi bi-graph-up-arrow text-info me-2"></i> Report Biomarker Comparator
+        </h5>
+        <p class="text-muted small mb-3">
+          Select two or more medical lab reports to track quantitative biomarker trajectories (e.g. Blood Sugar, Cholesterol, Hemoglobin).
+        </p>
+
+        <!-- Reports Selection List -->
+        {% if reports %}
+          <div class="border rounded-3 p-2 bg-light mb-3" style="max-height: 220px; overflow-y: auto;">
+            {% for r in reports %}
+              <div class="form-check p-2 border-bottom bg-white rounded mb-1">
+                <input class="form-check-input report-compare-select" type="checkbox" value="{{ r.id }}" id="repCheck_{{ r.id }}">
+                <label class="form-check-label small fw-semibold text-dark w-100" for="repCheck_{{ r.id }}">
+                  <div class="d-flex justify-content-between">
+                    <span>{{ r.report_type or 'Blood Test' }}</span>
+                    <span class="text-muted" style="font-size: 0.72rem;">{{ r.report_date.strftime('%d %b %Y') if r.report_date else 'Recent' }}</span>
+                  </div>
+                  <div class="text-muted" style="font-size: 0.75rem;">{{ r.lab_name or 'Diagnostic Lab' }}</div>
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+          <button type="button" class="btn btn-outline-teal w-100 py-2 fw-semibold" id="btnRunReportComparison">
+            <i class="bi bi-graph-up-arrow me-1"></i> Compare Biomarkers
+          </button>
+        {% else %}
+          <div class="p-3 bg-light rounded-3 text-center text-muted small">
+            No diagnostic reports uploaded yet. Visit <a href="{{ url_for('health_hub_view', tab='reports') }}">Medical Reports</a> to upload lab tests.
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Comparative Results Card (Shown when comparison is run) -->
+      <div id="comparisonResultsCard" class="card border-0 shadow-sm rounded-4 p-4 d-none mb-4">
+        <h6 class="fw-bold text-dark mb-2">
+          <i class="bi bi-check2-circle text-success me-1"></i> Comparative Analysis Results
+        </h6>
+        <div id="comparisonSummaryText" class="alert alert-info py-2 px-3 small mb-3">
+          Biomarker trajectories evaluated.
+        </div>
+
+        <!-- Biomarker Trajectory Chart -->
+        <div class="mb-3" style="height: 220px;">
+          <canvas id="biomarkerTrendChart"></canvas>
+        </div>
+
+        <!-- Delta Table -->
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered align-middle mb-0 small">
+            <thead class="table-light">
+              <tr>
+                <th>Biomarker</th>
+                <th>Baseline</th>
+                <th>Latest</th>
+                <th>Delta (&Delta;)</th>
+                <th>Range</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="comparisonTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Quick Vitals Snapshot Widget -->
+      <div class="card border-0 shadow-sm rounded-4 p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h6 class="fw-bold text-dark mb-0">
+            <i class="bi bi-activity text-danger me-2"></i> Recent Health Vitals
+          </h6>
+          <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#logVitalsModal">
+            <i class="bi bi-plus-lg"></i>
+          </button>
+        </div>
+
+        {% if vitals %}
+          <div class="row g-2 text-center">
+            {% set latest_vital = vitals[0] %}
+            <div class="col-6">
+              <div class="p-2 border rounded-3 bg-light">
+                <small class="text-muted d-block" style="font-size: 0.72rem;">BLOOD PRESSURE</small>
+                <strong class="text-dark">{{ latest_vital.systolic_bp|int if latest_vital.systolic_bp else '—' }}/{{ latest_vital.diastolic_bp|int if latest_vital.diastolic_bp else '—' }}</strong> <small>mmHg</small>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="p-2 border rounded-3 bg-light">
+                <small class="text-muted d-block" style="font-size: 0.72rem;">BLOOD SUGAR</small>
+                <strong class="text-dark">{{ latest_vital.blood_sugar|int if latest_vital.blood_sugar else '—' }}</strong> <small>mg/dL</small>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="p-2 border rounded-3 bg-light">
+                <small class="text-muted d-block" style="font-size: 0.72rem;">HEART RATE</small>
+                <strong class="text-dark">{{ latest_vital.heart_rate if latest_vital.heart_rate else '—' }}</strong> <small>bpm</small>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="p-2 border rounded-3 bg-light">
+                <small class="text-muted d-block" style="font-size: 0.72rem;">OXYGEN (SPO2)</small>
+                <strong class="text-dark">{{ latest_vital.oxygen_saturation|int if latest_vital.oxygen_saturation else '—' }}</strong> <small>%</small>
+              </div>
+            </div>
+          </div>
+        {% else %}
+          <p class="text-muted small text-center mb-0 py-3">No vitals logged yet. Click "+ Log Health Vitals" to record BP, blood sugar, or pulse.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Log Health Vitals -->
+<div class="modal fade" id="logVitalsModal" tabindex="-1" aria-labelledby="logVitalsModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <div class="modal-header bg-light border-0">
+        <h5 class="modal-title fw-bold text-dark" id="logVitalsModalLabel">
+          <i class="bi bi-heart-pulse-fill text-danger me-2"></i> Log Health Vitals
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="logVitalsForm">
+        <div class="modal-body p-4">
+          <div class="row g-3">
+            <div class="col-6">
+              <label class="form-label small text-muted">Systolic BP (mmHg)</label>
+              <input type="number" step="1" class="form-control" id="vitalSystolic" placeholder="120">
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted">Diastolic BP (mmHg)</label>
+              <input type="number" step="1" class="form-control" id="vitalDiastolic" placeholder="80">
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted">Blood Sugar (mg/dL)</label>
+              <input type="number" step="1" class="form-control" id="vitalSugar" placeholder="95">
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted">Heart Rate (bpm)</label>
+              <input type="number" step="1" class="form-control" id="vitalHeartRate" placeholder="72">
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted">Oxygen SpO2 (%)</label>
+              <input type="number" step="1" class="form-control" id="vitalSpo2" placeholder="98">
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted">Temperature (&deg;F)</label>
+              <input type="number" step="0.1" class="form-control" id="vitalTemp" placeholder="98.6">
+            </div>
+            <div class="col-12">
+              <label class="form-label small text-muted">Body Weight (kg)</label>
+              <input type="number" step="0.5" class="form-control" id="vitalWeight" placeholder="68.0">
+            </div>
+            <div class="col-12">
+              <label class="form-label small text-muted">Clinical Notes / Context</label>
+              <input type="text" class="form-control" id="vitalNotes" placeholder="e.g. Fasting morning measurement, feeling energetic">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer border-0 bg-light">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary-teal px-4 fw-semibold" id="btnSubmitVitals">
+            <i class="bi bi-save me-1"></i> Save to Health Timeline
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/health_timeline.js') }}"></script>
+{% endblock %}

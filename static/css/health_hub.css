@@ -1,18 +1,19 @@
 /* MediNear AI 5.0 — My Health Hub Stylesheet (health_hub.css) */
 
 :root {
-  --hub-primary: #0284c7;
-  --hub-primary-hover: #0369a1;
-  --hub-primary-subtle: #e0f2fe;
-  --hub-teal: #0d9488;
-  --hub-teal-subtle: #ccfbf1;
-  --hub-dark: #0f172a;
-  --hub-slate: #334155;
-  --hub-muted: #64748b;
-  --hub-light-bg: #f8fafc;
-  --hub-border: #e2e8f0;
-  --hub-card-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
-  --hub-hover-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+  --hub-primary: #087F8C;
+  --hub-primary-hover: #066772;
+  --hub-primary-subtle: #E6F7F8;
+  --hub-teal: #087F8C;
+  --hub-teal-subtle: #E6F7F8;
+  --hub-blue: #2563EB;
+  --hub-dark: #193047;
+  --hub-slate: #475569;
+  --hub-muted: #64748B;
+  --hub-light-bg: #F3F8FC;
+  --hub-border: #E2E8F0;
+  --hub-card-shadow: 0 4px 12px rgba(25, 48, 71, 0.04);
+  --hub-hover-shadow: 0 12px 24px rgba(8, 127, 140, 0.1);
 }
 
 .health-hub-wrapper {
@@ -23,11 +24,11 @@
 
 /* Header Banner */
 .hub-header-card {
-  background: linear-gradient(135deg, #075985 0%, #0284c7 50%, #0d9488 100%);
-  border-radius: 1rem;
+  background: linear-gradient(135deg, #065F69 0%, #087F8C 52%, #2563EB 100%);
+  border-radius: 1.25rem;
   color: #ffffff;
   padding: 1.75rem 2rem;
-  box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.25);
+  box-shadow: 0 12px 28px -6px rgba(8, 127, 140, 0.28);
   margin-bottom: 1.75rem;
 }
 

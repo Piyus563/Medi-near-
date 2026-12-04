@@ -237,14 +237,14 @@
         </a>
       </div>
 
-      <!-- 3. Clinics -->
+      <!-- 3. Lab Tests & Diagnostics -->
       <div class="col-lg-3 col-sm-6">
-        <a href="{{ url_for('doctors') }}?q=Clinic" class="category-pill-card">
+        <a href="{{ url_for('lab_tests') }}" class="category-pill-card">
           <div class="icon-box bg-info-subtle text-info">
-            <i class="fa-solid fa-stethoscope"></i>
+            <i data-lucide="flask-conical"></i>
           </div>
-          <h3 class="h5 fw-bold mb-1">Clinics</h3>
-          <p class="text-muted small mb-0">Outpatient polyclinics, dental care &amp; diagnostic consultation.</p>
+          <h3 class="h5 fw-bold mb-1">Lab Tests</h3>
+          <p class="text-muted small mb-0">NABL accredited pathology panels with home sample collection.</p>
         </a>
       </div>
 
@@ -429,6 +429,56 @@
     </div>
   </div>
 </section>
+
+<!-- ===================================================================
+     Featured Medicines & Diagnostics Quick-Commerce Strip
+     =================================================================== -->
+{% if featured_medicines %}
+<section class="py-5 border-top">
+  <div class="container">
+    <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-2">
+      <div>
+        <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Express Pharmacy Catalogue</span>
+        <h2 class="h3 fw-bold mb-0">Trending Medicines in Siliguri</h2>
+      </div>
+      <a href="{{ url_for('medicines') }}" class="btn btn-outline-teal btn-sm">
+        Browse All Medicines <i class="bi bi-arrow-right"></i>
+      </a>
+    </div>
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-3">
+      {% for med in featured_medicines[:4] %}
+      <div class="col">
+        <div class="saas-card saas-card-hover p-3 h-100 d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            {% if med.is_prescription_required %}
+              <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.7rem;">Rx Required</span>
+            {% else %}
+              <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.7rem;">OTC</span>
+            {% endif %}
+            {% if med.discount_percent and med.discount_percent > 0 %}
+              <span class="badge bg-primary-subtle text-primary" style="font-size: 0.7rem;">{{ med.discount_percent }}% OFF</span>
+            {% endif %}
+          </div>
+          <a href="{{ url_for('medicine_details', product_id=med.id) }}" class="text-decoration-none">
+            <h3 class="h6 fw-bold text-dark mb-1 text-truncate">{{ med.name }}</h3>
+          </a>
+          <div class="text-muted small text-truncate mb-2">{{ med.generic_name }} &bull; {{ med.pack_size }}</div>
+          <div class="mt-auto pt-2 border-top d-flex justify-content-between align-items-center">
+            <div>
+              <span class="fw-bold text-dark">₹{{ "%.0f"|format(med.selling_price) }}</span>
+              {% if med.base_mrp > med.selling_price %}
+                <span class="text-muted text-decoration-line-through small ms-1">₹{{ "%.0f"|format(med.base_mrp) }}</span>
+              {% endif %}
+            </div>
+            <a href="{{ url_for('medicine_details', product_id=med.id) }}" class="btn btn-outline-teal btn-sm py-1 px-3">View</a>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
 
 <!-- ===================================================================
      Nearby Hospitals and Pharmacies in Siliguri
@@ -634,6 +684,74 @@
             <div class="text-teal fw-bold mb-1"><i class="bi bi-check-circle-fill text-success"></i> AI Recommendation:</div>
             Specialty identified: <strong>Dermatologist</strong>.<br>
             Nearest provider in Siliguri: <strong>Dr. Ritu Agarwal, MD</strong> at <em>Sevoke Skin Clinic (0.8 km)</em>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================
+     How MediNear AI Works + Trust & Clinical Verification Architecture
+     =================================================================== -->
+<section class="py-5 border-top">
+  <div class="container">
+    <div class="text-center mb-4">
+      <span class="text-uppercase text-primary fw-bold" style="font-size: 0.78rem; letter-spacing: 1px;">Seamless Care Workflow</span>
+      <h2 class="h3 fw-bold mb-1">How MediNear AI Works</h2>
+      <p class="text-muted small mb-0">From symptom triage to verified appointments and doorstep medicines in 3 steps</p>
+    </div>
+
+    <div class="row g-3 mb-5">
+      <div class="col-md-4">
+        <div class="saas-card p-4 h-100">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="rounded-circle bg-primary text-white fw-bold d-inline-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">1</span>
+            <h3 class="h6 fw-bold mb-0">Search or Ask Voice AI</h3>
+          </div>
+          <p class="text-muted small mb-0">Search doctors, medicines, or lab panels near your Siliguri locality, or describe symptoms by text/voice in English, Hindi, Hinglish, or Bengali.</p>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="saas-card p-4 h-100">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="rounded-circle bg-primary text-white fw-bold d-inline-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">2</span>
+            <h3 class="h6 fw-bold mb-0">Compare Verified Care</h3>
+          </div>
+          <p class="text-muted small mb-0">Inspect transparent OPD fees, clinic distance, live stock timestamps, and AI biomarker explanations before choosing a provider.</p>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="saas-card p-4 h-100">
+          <div class="d-flex align-items-center gap-3 mb-3">
+            <span class="rounded-circle bg-success text-white fw-bold d-inline-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">3</span>
+            <h3 class="h6 fw-bold mb-0">Book, Track &amp; Stay Adherent</h3>
+          </div>
+          <p class="text-muted small mb-0">Reserve clinic or video consultations, order Rx/OTC medicines with live tracking, and scan prescriptions straight into daily dose reminders.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="saas-card p-4 bg-white">
+      <div class="row g-3 align-items-center">
+        <div class="col-lg-3">
+          <span class="badge bg-primary-subtle text-primary mb-1"><i data-lucide="shield-check" class="me-1"></i> Clinical Trust</span>
+          <h3 class="h5 fw-bold mb-0">Built for Healthcare Safety</h3>
+        </div>
+        <div class="col-lg-9">
+          <div class="row g-3 small text-secondary">
+            <div class="col-md-4">
+              <div class="fw-bold text-dark mb-1"><i class="bi bi-patch-check-fill text-primary me-1"></i> Verified Providers</div>
+              Credentialed doctors, NABL diagnostic partners, and 24/7 Siliguri emergency desks.
+            </div>
+            <div class="col-md-4">
+              <div class="fw-bold text-dark mb-1"><i class="bi bi-file-earmark-medical text-success me-1"></i> Transparent AI Boundaries</div>
+              AI assists triage and biomarker literacy only—never diagnoses or auto-prescribes medication.
+            </div>
+            <div class="col-md-4">
+              <div class="fw-bold text-dark mb-1"><i class="bi bi-lock-fill text-info me-1"></i> Role-Secured Records</div>
+              Private prescription vaults, CSRF-protected workflows, and confirmation-first 112/108 SOS.
+            </div>
           </div>
         </div>
       </div>

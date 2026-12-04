@@ -34,11 +34,14 @@
           Discover top-rated practitioners and medical specialists from Practo Siliguri across Sevoke Road, Hill Cart Road, Matigara, Pradhan Nagar, and surrounding hubs.
         </p>
       </div>
-      <div class="col-md-5 text-md-end mt-3 mt-md-0">
-        <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="doctorPageDetectBtn">
-          <i class="bi bi-crosshair"></i> Detect My Location
+      <div class="col-md-5 text-md-end mt-3 mt-md-0 d-flex justify-content-md-end gap-1 flex-wrap">
+        <button type="button" class="btn btn-primary-teal btn-sm fw-semibold shadow-xs" data-bs-toggle="modal" data-bs-target="#smartDoctorMatchModal">
+          <i class="bi bi-stars"></i> Smart AI Doctor Match
         </button>
-        <button type="button" class="btn btn-light btn-sm border ms-1" data-bs-toggle="modal" data-bs-target="#changeLocationModal">
+        <button type="button" class="btn btn-outline-teal btn-sm btn-detect-location" id="doctorPageDetectBtn">
+          <i class="bi bi-crosshair"></i> Detect Location
+        </button>
+        <button type="button" class="btn btn-light btn-sm border" data-bs-toggle="modal" data-bs-target="#changeLocationModal">
           <i class="bi bi-geo-alt text-primary"></i> <span class="current-location-text">{{ selected_locality or 'All Siliguri' }}</span>
         </button>
       </div>
@@ -131,16 +134,33 @@
       {% endif %}
     </div>
 
-    <!-- Sort Options Dropdown -->
-    <div class="d-flex align-items-center gap-2">
-      <label for="sortSelector" class="text-muted mb-0 fw-medium" style="font-size: 0.88rem;">Sort By:</label>
-      <select class="form-select form-select-sm" id="sortSelector" style="width: 210px;">
+    <!-- Sort Options & List/Map Toggle Bar -->
+    <div class="d-flex align-items-center flex-wrap gap-2">
+      <div class="view-toggle-group" role="group" aria-label="Doctors View Toggle">
+        <button type="button" class="view-toggle-btn active" id="btnViewList">
+          <i data-lucide="layout-grid"></i> List
+        </button>
+        <button type="button" class="view-toggle-btn" id="btnViewMap">
+          <i data-lucide="map-pinned"></i> Map
+        </button>
+      </div>
+      <label for="sortSelector" class="text-muted mb-0 fw-medium ms-1" style="font-size: 0.88rem;">Sort By:</label>
+      <select class="form-select form-select-sm" id="sortSelector" style="width: 200px;">
         <option value="distance_asc" {% if current_sort == 'distance_asc' %}selected{% endif %}>Nearest Distance (GPS)</option>
         <option value="rating_desc" {% if current_sort == 'rating_desc' %}selected{% endif %}>Highest Rated</option>
         <option value="experience_desc" {% if current_sort == 'experience_desc' %}selected{% endif %}>Most Experienced</option>
         <option value="fee_asc" {% if current_sort == 'fee_asc' %}selected{% endif %}>Consultation Fee: Low to High</option>
         <option value="fee_desc" {% if current_sort == 'fee_desc' %}selected{% endif %}>Consultation Fee: High to Low</option>
       </select>
+    </div>
+  </div>
+
+  <!-- Interactive Map View Container (Hidden by default) -->
+  <div id="doctorsMapContainerWrap" class="saas-card overflow-hidden mb-4 d-none">
+    <div id="doctorsMapView" style="height: 480px; width: 100%; background: #E2E8F0; z-index: 1;"></div>
+    <div class="bg-light border-top px-3 py-2 small text-muted d-flex justify-content-between flex-wrap gap-2">
+      <span><i class="bi bi-geo-alt-fill text-primary me-1"></i> Showing filtered doctors across Siliguri. Click a marker to inspect profile &amp; book.</span>
+      <span>Default reference: Sevoke Road, Siliguri</span>
     </div>
   </div>
 
@@ -156,6 +176,11 @@
   <div class="row g-4" id="doctorsCardGrid">
     {% for doctor in doctors %}
     <div class="col-lg-4 col-md-6 doctor-listing-item"
+         data-id="{{ doctor.id }}"
+         data-raw-name="{{ doctor.name }}"
+         data-clinic="{{ doctor.clinic_name }}"
+         data-lat="{{ doctor.latitude or 26.7271 }}"
+         data-lng="{{ doctor.longitude or 88.4312 }}"
          data-name="{{ doctor.name|lower }}"
          data-specialty="{{ doctor.specialty }}"
          data-locality="{{ (doctor.locality or '')|lower }}"
@@ -281,6 +306,57 @@
 
 <!-- Shared Appointment Request Modal -->
 {% include 'components/appointment_modal.html' %}
+<!-- Smart AI Doctor Match Modal -->
+<div class="modal fade" id="smartDoctorMatchModal" tabindex="-1" aria-labelledby="smartDoctorMatchModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+      <div class="modal-header bg-gradient text-white border-0 py-3" style="background: linear-gradient(135deg, #0F766E 0%, #115E59 100%);">
+        <div>
+          <h5 class="modal-title fw-bold" id="smartDoctorMatchModalLabel">
+            <i class="bi bi-stars me-2"></i> Multi-Factor AI Doctor Matcher
+          </h5>
+          <small class="text-white-50">Ranks Siliguri practitioners by symptoms, proximity, budget, and language fluency</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body p-4 bg-light">
+        <form id="smartDoctorMatchForm">
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small text-muted">Symptoms / Reason for Consultation</label>
+              <input type="text" class="form-control" id="matchSymptoms" placeholder="e.g. skin rash, chest heaviness, tooth pain..." required>
+            </div>
+            <div class="col-md-3 col-6">
+              <label class="form-label small text-muted">Preferred Language</label>
+              <select class="form-select" id="matchLanguage">
+                <option value="English">English</option>
+                <option value="Hindi" selected>Hindi</option>
+                <option value="Bengali">Bengali</option>
+              </select>
+            </div>
+            <div class="col-md-3 col-6">
+              <label class="form-label small text-muted">Max Consultation Fee</label>
+              <input type="number" class="form-control" id="matchMaxBudget" placeholder="₹1000" value="1000">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary-teal w-100 py-2 fw-semibold" id="btnRunSmartDoctorMatch">
+            <i class="bi bi-search-heart me-1"></i> Match Top Specialists
+          </button>
+        </form>
+
+        <!-- Matched Doctors Result Container -->
+        <div id="smartMatchResultsContainer" class="mt-4 d-none">
+          <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+            <h6 class="fw-bold text-dark mb-0"><i class="bi bi-award-fill text-warning me-1"></i> Top AI Matched Doctors in Siliguri</h6>
+            <span class="badge bg-teal-subtle text-teal small" id="smartMatchCountBadge">3 Matches</span>
+          </div>
+          <div id="smartMatchedList" class="d-flex flex-column gap-3" style="max-height: 380px; overflow-y: auto;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}

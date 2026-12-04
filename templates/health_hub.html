@@ -36,6 +36,9 @@
           </div>
         </div>
         <div class="col-lg-4 text-lg-end mt-3 mt-lg-0 d-flex justify-content-lg-end gap-2 flex-wrap">
+          <button type="button" class="btn btn-danger fw-bold shadow-sm trigger-sos-btn">
+            <i class="bi bi-shield-fill-exclamation me-1"></i> Emergency SOS
+          </button>
           <button type="button" class="btn btn-light fw-semibold shadow-sm" data-bs-toggle="modal" data-bs-target="#editProfileModal">
             <i class="bi bi-person-gear text-primary"></i> Edit Health Profile
           </button>
@@ -94,6 +97,24 @@
             <div class="hub-kpi-label">Video Consultations</div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Ecosystem Quick-Switch Strip -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <span class="small fw-bold text-secondary text-uppercase" style="letter-spacing:0.05em;">
+        <i data-lucide="layers" class="text-primary me-1"></i> Health Hub Modules
+      </span>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('prescription_scanner_view') }}" class="btn btn-sm btn-light border rounded-pill fw-semibold">
+          <i data-lucide="scan-line" class="text-primary me-1"></i> Prescription Scanner
+        </a>
+        <a href="{{ url_for('health_timeline_view') }}" class="btn btn-sm btn-light border rounded-pill fw-semibold">
+          <i data-lucide="activity" class="text-info me-1"></i> Smart Timeline
+        </a>
+        <a href="{{ url_for('wellness_view') }}" class="btn btn-sm btn-light border rounded-pill fw-semibold">
+          <i data-lucide="heart-pulse" class="text-success me-1"></i> Wellness Score
+        </a>
       </div>
     </div>
 
@@ -229,12 +250,23 @@
                   </div>
                 </div>
 
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
                   <!-- Language Toggle -->
-                  <div class="btn-group btn-group-sm" id="companionLangGroup" role="group">
+                  <div class="btn-group btn-group-sm" id="companionLangGroup" role="group" aria-label="Voice and Chat Language">
                     <button type="button" class="btn btn-primary active btn-lang" data-lang="en">EN</button>
                     <button type="button" class="btn btn-outline-secondary btn-lang" data-lang="hi">हिन्दी</button>
+                    <button type="button" class="btn btn-outline-secondary btn-lang" data-lang="hinglish">Hinglish</button>
                     <button type="button" class="btn btn-outline-secondary btn-lang" data-lang="bn">বাংলা</button>
+                  </div>
+
+                  <!-- Voice TTS Controls -->
+                  <div class="btn-group btn-group-sm" role="group" aria-label="Voice Output Controls">
+                    <button type="button" class="btn btn-outline-primary" id="btnCompanionMuteVoice" title="Toggle Voice Playback">
+                      <i class="bi bi-volume-up-fill text-success"></i> <span class="d-none d-md-inline">Voice On</span>
+                    </button>
+                    <button type="button" class="btn btn-outline-danger d-none" id="btnCompanionStopVoice" title="Stop Voice Playback">
+                      <i class="bi bi-stop-circle-fill"></i> Stop
+                    </button>
                   </div>
 
                   <!-- Optional Family Member Context -->
@@ -280,10 +312,40 @@
                 </button>
               </div>
 
+              <!-- Voice Listening & Recognized Text Status Bar -->
+              <div id="companionVoiceStatusBar" class="alert alert-light border py-2 px-3 mb-2 d-none" style="font-size: 0.82rem;">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                  <div class="d-flex align-items-center gap-2">
+                    <div id="companionVoiceWave" class="voice-wave-container d-none">
+                      <span class="voice-wave-bar"></span>
+                      <span class="voice-wave-bar"></span>
+                      <span class="voice-wave-bar"></span>
+                      <span class="voice-wave-bar"></span>
+                      <span class="voice-wave-bar"></span>
+                    </div>
+                    <span id="companionVoiceStatusText" class="fw-semibold text-dark">Voice Assistant Ready</span>
+                  </div>
+                  <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-danger py-0 px-2 d-none" id="btnCompanionStopMic">
+                      <i class="bi bi-stop-fill"></i> Stop Recording
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 d-none" id="btnCompanionRetryMic">
+                      <i class="bi bi-arrow-clockwise"></i> Retry
+                    </button>
+                  </div>
+                </div>
+                <div id="companionVoicePreviewHint" class="text-muted mt-1 d-none" style="font-size: 0.76rem;">
+                  <i class="bi bi-pencil-square text-primary me-1"></i> Recognized speech is placed in the text box below. Review or edit before clicking <strong>Ask AI</strong>. Voice audio is never stored on servers.
+                </div>
+              </div>
+
               <!-- Input Form -->
               <form id="companionChatForm">
                 <div class="input-group">
-                  <input type="text" class="form-control" id="companionUserInput" placeholder="Type your health question, symptoms, or inquiry..." autocomplete="off" required>
+                  <button class="btn btn-outline-secondary px-3" type="button" id="btnCompanionMic" title="Speak your symptoms (Voice AI)">
+                    <i class="bi bi-mic-fill text-danger"></i>
+                  </button>
+                  <input type="text" class="form-control" id="companionUserInput" placeholder="Speak or type your health question, symptoms, or inquiry..." autocomplete="off" required>
                   <button class="btn btn-primary px-4 fw-semibold" type="submit" id="btnSendCompanionChat">
                     <i class="bi bi-send-fill me-1"></i> Ask AI
                   </button>
@@ -346,16 +408,22 @@
                       <td>{{ rep.laboratory_name }}</td>
                       <td>
                         <strong>{{ rep.total_tests_count }}</strong> parameters
-                        {% if rep.abnormal_count > 0 %}
+                        {% if rep.total_tests_count == 0 %}
+                          <span class="badge bg-warning-subtle text-dark border ms-1">No markers extracted</span>
+                        {% elif rep.abnormal_count > 0 %}
                           <span class="badge bg-danger-subtle text-danger ms-1">{{ rep.abnormal_count }} flagged</span>
                         {% else %}
                           <span class="badge bg-success-subtle text-success ms-1">All normal</span>
                         {% endif %}
                       </td>
                       <td>
-                        <span class="status-pill {{ 'normal' if rep.abnormal_count == 0 else 'high' }}">
-                          {{ 'NORMAL' if rep.abnormal_count == 0 else 'OUT OF RANGE' }}
-                        </span>
+                        {% if rep.total_tests_count == 0 %}
+                          <span class="status-pill bg-warning-subtle text-dark border">REVIEW FILE</span>
+                        {% else %}
+                          <span class="status-pill {{ 'normal' if rep.abnormal_count == 0 else 'high' }}">
+                            {{ 'NORMAL' if rep.abnormal_count == 0 else 'OUT OF RANGE' }}
+                          </span>
+                        {% endif %}
                       </td>
                       <td class="text-end">
                         <button type="button" class="btn btn-sm btn-outline-primary btn-view-report-detail" data-report-id="{{ rep.id }}">
@@ -384,9 +452,15 @@
                   <label for="trendBiomarkerSelect" class="form-label mb-0 text-muted" style="font-size: 0.8rem;">Select Marker:</label>
                   <select class="form-select form-select-sm" id="trendBiomarkerSelect" style="width: auto;">
                     <option value="Hemoglobin">Hemoglobin (Hb)</option>
-                    <option value="Fasting Blood Glucose">Fasting Blood Glucose</option>
+                    <option value="Fasting Blood Glucose">Fasting Blood Glucose (FBS)</option>
+                    <option value="HbA1c">HbA1c</option>
                     <option value="Total Cholesterol" selected>Total Cholesterol</option>
+                    <option value="LDL Cholesterol">LDL Cholesterol</option>
+                    <option value="HDL Cholesterol">HDL Cholesterol</option>
+                    <option value="Serum Triglycerides">Serum Triglycerides</option>
                     <option value="Serum Creatinine">Serum Creatinine</option>
+                    <option value="SGPT / ALT">SGPT / ALT</option>
+                    <option value="Thyroid Stimulating Hormone">TSH (Thyroid)</option>
                     <option value="White Blood Cell Count">White Blood Cells (WBC)</option>
                     <option value="Platelet Count">Platelet Count</option>
                   </select>

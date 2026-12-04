@@ -6,12 +6,12 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 <style>
   .provider-hero {
-    background: linear-gradient(135deg, #065F46 0%, #087F8C 100%);
+    background: linear-gradient(135deg, #065F69 0%, #087F8C 52%, #2563EB 100%);
     color: #FFFFFF;
-    border-radius: var(--radius-lg, 12px);
+    border-radius: var(--radius-xl, 20px);
     padding: 2rem;
     margin-bottom: 2rem;
-    box-shadow: 0 10px 25px -5px rgba(6, 95, 70, 0.3);
+    box-shadow: 0 12px 28px -6px rgba(8, 127, 140, 0.28);
   }
   .provider-stat-grid {
     display: grid;
@@ -91,10 +91,10 @@
           </span>
         </div>
         <p style="margin: 0 0 0.5rem 0; opacity: 0.9; font-size: 1rem;">
-          {{ doctor.specialization if doctor else 'General Medicine' }} &bull; {{ doctor.experience_years if doctor else 10 }} Years Experience &bull; {{ doctor.hospital.name if doctor and doctor.hospital else 'Siliguri District Hospital' }}
+          {{ doctor.specialty if doctor else 'General Physician' }} &bull; {{ doctor.experience_years if doctor else 10 }} Years Experience &bull; {{ doctor.clinic_name if doctor and doctor.clinic_name else 'Siliguri Clinic' }}
         </p>
         <p style="margin: 0; font-size: 0.85rem; opacity: 0.8;">
-          📍 {{ doctor.hospital.address if doctor and doctor.hospital else 'Sevoke Road, Siliguri, West Bengal' }}
+          📍 {{ doctor.clinic_address if doctor and doctor.clinic_address else 'Sevoke Road, Siliguri, West Bengal' }}
         </p>
       </div>
 
@@ -322,7 +322,10 @@ async function updateAptStatus(aptId, status) {
   try {
     const res = await fetch(`/api/provider/appointments/${aptId}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '')
+      },
       body: JSON.stringify({ status: status, note: note })
     });
     const data = await res.json();
@@ -362,7 +365,10 @@ async function saveDoctorProfile() {
   try {
     const res = await fetch('/api/provider/profile/update', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': window.getCsrfToken ? window.getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '')
+      },
       body: JSON.stringify({
         consultation_fee: fee,
         is_available: isAvail,

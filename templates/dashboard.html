@@ -7,6 +7,8 @@
 {% endblock %}
 
 {% block content %}
+{% set active_apts = appointments|selectattr('status', 'in', ['Confirmed', 'Pending', 'Pending Confirmation'])|list %}
+{% set completed_apts = appointments|selectattr('status', 'equalto', 'Completed')|list %}
 <div class="container dashboard-layout">
   <!-- Welcome Banner -->
   <div class="welcome-banner">
@@ -17,20 +19,23 @@
         </div>
         <div>
           <span class="badge bg-white bg-opacity-25 text-white mb-1 px-2 py-1 rounded-pill" style="font-size: 0.75rem;">
-            <i class="bi bi-person-check-fill"></i> Verified Patient Account
+            <i data-lucide="badge-check" class="me-1"></i> Verified Patient Portal
           </span>
-          <h1 class="h3 fw-bold mb-1 text-white">Welcome back, {{ current_user.name if current_user else (patient.name
-            if patient else 'Arun Kumar') }}</h1>
+          <h1 class="h3 fw-bold mb-1 text-white">Welcome back, {{ current_user.name if current_user else (patient.name if patient else 'Arun Kumar') }}</h1>
           <p class="text-white-50 mb-0" style="font-size: 0.9rem;">
-            MediNear Patient ID: <strong>MED-{{ current_user.id if current_user else (patient.id if patient else
-              '982410') }}</strong> &bull; Registered Phone: +91 {{ current_user.phone if current_user else
-            (patient.phone if patient else '9876543210') }}
+            Patient ID: <strong>MED-{{ current_user.id if current_user else (patient.id if patient else '982410') }}</strong> &bull; Mobile: +91 {{ current_user.phone if current_user else (patient.phone if patient else '9876543210') }}
           </p>
         </div>
       </div>
-      <div class="col-md-4 text-md-end mt-3 mt-md-0">
+      <div class="col-md-4 text-md-end mt-3 mt-md-0 d-flex justify-content-md-end gap-2 flex-wrap">
+        <button type="button" class="btn btn-danger fw-bold shadow-sm trigger-sos-btn" id="dashboardSosBtn">
+          <i class="bi bi-shield-fill-exclamation me-1"></i> Emergency SOS
+        </button>
+        <a href="{{ url_for('ai_assistant') }}" class="btn btn-outline-light fw-semibold">
+          <i data-lucide="sparkles" class="me-1"></i> AI Assistant
+        </a>
         <a href="{{ url_for('doctors') }}" class="btn btn-light fw-semibold shadow-sm">
-          <i class="bi bi-plus-circle-fill text-primary"></i> Book New Appointment
+          <i class="bi bi-plus-circle-fill text-primary"></i> Book Visit
         </a>
       </div>
     </div>
@@ -38,122 +43,124 @@
 
   <!-- KPI Summary Cards -->
   <div class="row g-3 mb-4">
-    <div class="col-md-4 col-sm-6">
+    <div class="col-lg-3 col-sm-6">
       <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-teal">
-          <i class="bi bi-calendar-check-fill"></i>
-        </div>
+        <div class="stat-kpi-icon stat-icon-teal"><i data-lucide="calendar-check"></i></div>
         <div>
-          <div class="stat-value" id="kpiUpcomingCount">2</div>
-          <div class="stat-label">Upcoming Appointments</div>
+          <div class="stat-value" id="kpiUpcomingCount">{{ active_apts|length }}</div>
+          <div class="stat-label">Upcoming Visits</div>
         </div>
       </div>
     </div>
-
-    <div class="col-md-4 col-sm-6">
+    <div class="col-lg-3 col-sm-6">
       <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-blue">
-          <i class="bi bi-clock-history"></i>
-        </div>
+        <div class="stat-kpi-icon stat-icon-blue"><i data-lucide="check-circle-2"></i></div>
         <div>
-          <div class="stat-value" id="kpiPastCount">1</div>
-          <div class="stat-label">Completed Consultations</div>
+          <div class="stat-value" id="kpiPastCount">{{ completed_apts|length }}</div>
+          <div class="stat-label">Completed Visits</div>
         </div>
       </div>
     </div>
-
-    <div class="col-md-4 col-sm-12">
+    <div class="col-lg-3 col-sm-6">
       <div class="stat-kpi-card">
-        <div class="stat-kpi-icon stat-icon-mint">
-          <i class="bi bi-heart-fill"></i>
-        </div>
+        <div class="stat-kpi-icon stat-icon-mint"><i data-lucide="heart"></i></div>
         <div>
-          <div class="stat-value" id="kpiSavedCount">0</div>
-          <div class="stat-label">Saved Healthcare Providers</div>
+          <div class="stat-value" id="kpiSavedCount">{{ favorite_doctors|length if favorite_doctors else 0 }}</div>
+          <div class="stat-label">Saved Doctors</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-3 col-sm-6">
+      <div class="stat-kpi-card">
+        <div class="stat-kpi-icon" style="background:#FEF3C7; color:#B45309;"><i data-lucide="package"></i></div>
+        <div>
+          <div class="stat-value">{{ orders|length if orders else 0 }}</div>
+          <div class="stat-label">Medicine Orders</div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MY HEALTH HUB Ecosystem Banner -->
-  <div class="card border-0 rounded-4 shadow-sm mb-4 text-white overflow-hidden" style="background: linear-gradient(135deg, #075985 0%, #0284c7 60%, #0d9488 100%);">
-    <div class="card-body p-4">
-      <div class="row align-items-center">
-        <div class="col-lg-8">
-          <div class="d-flex align-items-center gap-2 mb-2">
-            <span class="badge bg-danger rounded-pill px-2 py-1"><i class="bi bi-stars"></i> ADVANCED HEALTHCARE ECOSYSTEM</span>
-            <span class="badge bg-white bg-opacity-25 text-white rounded-pill px-2 py-1">AI-Powered</span>
+  <!-- Modern SaaS Sidebar + Workspace Layout -->
+  <div class="saas-sidebar-layout">
+    <!-- Left Sticky Navigation Sidebar -->
+    <aside class="saas-sidebar" aria-label="Patient Workspace Navigation">
+      <div class="saas-sidebar-title">My Care Overview</div>
+      <ul class="nav saas-sidebar-nav" id="dashboardTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="saas-sidebar-link active" id="upcoming-tab" data-bs-toggle="pill" data-bs-target="#upcomingAppointmentsTab" type="button" role="tab">
+            <span><i data-lucide="calendar-clock" class="me-2"></i>Upcoming Visits</span>
+            <span class="badge bg-white text-dark rounded-pill" id="tabUpcomingCount">{{ active_apts|length }}</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="saas-sidebar-link" id="history-tab" data-bs-toggle="pill" data-bs-target="#appointmentHistoryTab" type="button" role="tab">
+            <span><i data-lucide="history" class="me-2"></i>Visit History</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="saas-sidebar-link" id="saved-tab" data-bs-toggle="pill" data-bs-target="#savedDoctorsTab" type="button" role="tab">
+            <span><i data-lucide="bookmark" class="me-2"></i>Saved Doctors</span>
+            <span class="badge bg-light text-dark border rounded-pill" id="tabSavedCount">{{ favorite_doctors|length if favorite_doctors else 0 }}</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="saas-sidebar-link" id="profile-tab" data-bs-toggle="pill" data-bs-target="#patientProfileTab" type="button" role="tab">
+            <span><i data-lucide="user-cog" class="me-2"></i>Profile &amp; SOS</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="saas-sidebar-link" id="notifications-tab" data-bs-toggle="pill" data-bs-target="#notificationSettingsTab" type="button" role="tab">
+            <span><i data-lucide="bell-ring" class="me-2 text-success"></i>WhatsApp &amp; SMS</span>
+          </button>
+        </li>
+      </ul>
+
+      <hr class="my-3 border-light">
+      <div class="saas-sidebar-title">Health Tools</div>
+      <div class="saas-sidebar-nav">
+        <a href="{{ url_for('health_hub_view', tab='companion') }}" class="saas-sidebar-link">
+          <span><i data-lucide="bot" class="me-2 text-primary"></i>AI Health Companion</span>
+        </a>
+        <a href="{{ url_for('health_hub_view', tab='reports') }}" class="saas-sidebar-link">
+          <span><i data-lucide="file-text" class="me-2 text-info"></i>Health Reports</span>
+        </a>
+        <a href="{{ url_for('health_hub_view', tab='reminders') }}" class="saas-sidebar-link">
+          <span><i data-lucide="alarm-clock" class="me-2 text-warning"></i>Medicine Reminders</span>
+        </a>
+        <a href="{{ url_for('prescription_scanner_view') }}" class="saas-sidebar-link">
+          <span><i data-lucide="scan-line" class="me-2 text-primary"></i>Prescription Scanner</span>
+        </a>
+        <a href="{{ url_for('orders_list') }}" class="saas-sidebar-link">
+          <span><i data-lucide="shopping-bag" class="me-2 text-success"></i>Medicine Orders</span>
+        </a>
+        <a href="{{ url_for('health_timeline_view') }}" class="saas-sidebar-link">
+          <span><i data-lucide="activity" class="me-2 text-danger"></i>Health Timeline</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Right Main Workspace Content -->
+    <div class="min-w-0">
+      <!-- Quick AI & Health Hub Launch Strip -->
+      <div class="saas-card p-3 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2" style="background: linear-gradient(90deg, #F0FAF9 0%, #EFF6FF 100%);">
+        <div class="d-flex align-items-center gap-3">
+          <div class="rounded-3 bg-primary text-white d-flex align-items-center justify-content-center" style="width: 42px; height: 42px;">
+            <i data-lucide="sparkles"></i>
           </div>
-          <h3 class="fw-bold mb-1">My Health Hub</h3>
-          <p class="text-white-50 mb-3" style="font-size: 0.92rem;">
-            Access your AI Health Companion, PyMuPDF lab report analyzer, family health management, smart medicine reminders, and online video consultations.
-          </p>
-          <div class="d-flex flex-wrap gap-2">
-            <a href="{{ url_for('health_hub_view', tab='companion') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-robot text-primary me-1"></i> 1. My Health AI
-            </a>
-            <a href="{{ url_for('health_hub_view', tab='reports') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-file-earmark-medical text-info me-1"></i> 2. Medical Reports
-            </a>
-            <a href="{{ url_for('health_hub_view', tab='family') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-people text-success me-1"></i> 3. Family Health
-            </a>
-            <a href="{{ url_for('health_hub_view', tab='reminders') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-alarm text-warning me-1"></i> 4. Medicine Tracker
-            </a>
-            <a href="{{ url_for('health_hub_view', tab='consultations') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-camera-video text-danger me-1"></i> 5. Video Consultation
-            </a>
-            <a href="{{ url_for('health_hub_view', tab='history') }}" class="btn btn-light btn-sm fw-semibold">
-              <i class="bi bi-clock-history text-secondary me-1"></i> 6. Health History
-            </a>
+          <div>
+            <div class="fw-bold text-dark" style="font-size: 0.94rem;">MediNear AI Health Hub &amp; Voice Assistant</div>
+            <div class="text-muted small">Analyze lab reports, scan prescriptions into dose reminders, or start video consultations.</div>
           </div>
         </div>
-        <div class="col-lg-4 text-center mt-3 mt-lg-0 d-none d-lg-block">
-          <a href="{{ url_for('health_hub_view') }}" class="btn btn-outline-light btn-lg px-4 rounded-pill shadow-sm">
-            Open Full Health Hub <i class="bi bi-arrow-right ms-1"></i>
-          </a>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('ai_assistant') }}" class="btn btn-outline-teal btn-sm">Ask AI Assistant</a>
+          <a href="{{ url_for('health_hub_view') }}" class="btn btn-primary-teal btn-sm">Open Health Hub</a>
         </div>
       </div>
-    </div>
-  </div>
 
-  <!-- Dashboard Navigation Tabs -->
-  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <ul class="nav custom-nav-pills" id="dashboardTabs" role="tablist">
-      <li class="nav-item" role="presentation">
-        <button class="nav-link active" id="upcoming-tab" data-bs-toggle="pill"
-          data-bs-target="#upcomingAppointmentsTab" type="button" role="tab">
-          <i class="bi bi-calendar2-event me-1"></i> Upcoming Visits (<span id="tabUpcomingCount">2</span>)
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" id="history-tab" data-bs-toggle="pill" data-bs-target="#appointmentHistoryTab"
-          type="button" role="tab">
-          <i class="bi bi-clock-history me-1"></i> Visit History
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" id="saved-tab" data-bs-toggle="pill" data-bs-target="#savedDoctorsTab" type="button"
-          role="tab">
-          <i class="bi bi-bookmark-heart me-1"></i> Saved Doctors (<span id="tabSavedCount">0</span>)
-        </button>
-      </li>
-      <li class="nav-item" role="presentation">
-        <button class="nav-link" id="profile-tab" data-bs-toggle="pill" data-bs-target="#patientProfileTab"
-          type="button" role="tab">
-          <i class="bi bi-person-lines-fill me-1"></i> Profile &amp; Settings
-        </button>
-      </li>
-    </ul>
-
-    <div class="text-muted" style="font-size: 0.82rem;">
-      <i class="bi bi-arrow-repeat text-primary"></i> Live Session Records
-    </div>
-  </div>
-
-  <!-- Tab Content Area -->
-  <div class="tab-content" id="dashboardTabsContent">
+      <!-- Tab Content Area -->
+      <div class="tab-content" id="dashboardTabsContent">
     <!-- Tab 1: Upcoming Appointments -->
     <div class="tab-pane fade show active" id="upcomingAppointmentsTab" role="tabpanel">
       <div class="appointment-table-wrap">
@@ -325,14 +332,168 @@
         </div>
         <div class="mt-4 pt-3 border-top d-flex justify-content-between align-items-center">
           <span class="text-muted" style="font-size: 0.8rem;">Profile verification completed on Oct 10, 2026</span>
-          <button type="button" class="btn btn-outline-teal btn-sm"
-            onclick="showToast('Profile editing will connect to Flask backend account settings.', 'info');">
-            <i class="bi bi-pencil-square"></i> Edit Profile
+          <a href="{{ url_for('health_hub_view') }}" class="btn btn-outline-teal btn-sm">
+            <i class="bi bi-pencil-square"></i> Edit Health Profile
+          </a>
+        </div>
+      </div>
+
+      <!-- Emergency Contacts Management Card (Integrated with Emergency SOS) -->
+      <div class="medinear-card p-4 mt-4" id="emergencyContactsSection">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+          <div>
+            <h2 class="h5 fw-bold mb-0"><i class="bi bi-shield-fill-exclamation text-danger me-2"></i>Emergency Contacts (SOS Ready)</h2>
+            <small class="text-muted">Manage contacts displayed on your Emergency SOS &amp; Medical Info Card.</small>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger fw-semibold trigger-sos-btn">
+            <i class="bi bi-broadcast me-1"></i> Open SOS Panel
           </button>
+        </div>
+
+        <div id="dashboardEmergencyContactsList" class="mb-3">
+          <div class="text-muted small">Loading emergency contacts...</div>
+        </div>
+
+        <form id="emergencyContactForm" class="bg-light p-3 rounded-3 border">
+          <input type="hidden" id="ecEditId" value="">
+          <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+              <label class="form-label small text-muted mb-1">Contact Name *</label>
+              <input type="text" class="form-control form-control-sm" id="ecName" placeholder="e.g. Sunita Devi" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small text-muted mb-1">Phone Number *</label>
+              <input type="tel" class="form-control form-control-sm" id="ecPhone" placeholder="e.g. +91 98320 11000" required>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label small text-muted mb-1">Relation</label>
+              <input type="text" class="form-control form-control-sm" id="ecRelation" placeholder="Spouse">
+            </div>
+            <div class="col-md-2">
+              <button type="submit" class="btn btn-primary-teal btn-sm w-100 fw-semibold" id="ecSaveBtn">Add Emergency Contact</button>
+            </div>
+          </div>
+          <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" id="ecPrimary">
+            <label class="form-check-label small text-muted" for="ecPrimary">Set as Primary Emergency Contact</label>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Tab 5: WhatsApp & SMS Notification Settings & Delivery History -->
+    <div class="tab-pane fade" id="notificationSettingsTab" role="tabpanel">
+      <div class="medinear-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <h2 class="h5 fw-bold mb-1"><i class="bi bi-whatsapp text-success me-2"></i>Automatic WhatsApp &amp; SMS Alerts</h2>
+            <p class="text-muted small mb-0">Choose how MediNear AI sends appointment, medicine reminder, pharmacy order, and lab report notifications.</p>
+          </div>
+          <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2" id="notifConsentBadge">Loading preferences...</span>
+        </div>
+
+        <div class="alert alert-light border small d-flex align-items-start gap-2 mb-3">
+          <i class="bi bi-shield-lock-fill text-primary mt-1"></i>
+          <div>
+            <strong>Healthcare Privacy Guarantee:</strong> External WhatsApp and SMS messages never include sensitive diagnostic values or full medical reports &mdash; only authenticated MediNear AI links. Reply <code>STOP</code> anytime or toggle consent below to opt out immediately.
+          </div>
+        </div>
+
+        <form id="notificationPrefsForm">
+          <div class="mb-3">
+            <label class="form-label small fw-semibold text-dark" for="notifPhoneInput">Notification Mobile Number (WhatsApp &amp; SMS)</label>
+            <input type="tel" class="form-control" id="notifPhoneInput" placeholder="+91 9876543210">
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <div class="p-3 border rounded-3 h-100 bg-light">
+                <div class="fw-semibold small text-dark mb-2">Delivery Channels &amp; Consent</div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefConsentGiven">
+                  <label class="form-check-label small fw-semibold" for="prefConsentGiven">Explicit Opt-In Consent (External Messaging)</label>
+                </div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefWhatsappEnabled">
+                  <label class="form-check-label small" for="prefWhatsappEnabled">WhatsApp Business Alerts (Primary)</label>
+                </div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefSmsEnabled">
+                  <label class="form-check-label small" for="prefSmsEnabled">Transactional SMS Alerts</label>
+                </div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefSmsFallbackEnabled">
+                  <label class="form-check-label small" for="prefSmsFallbackEnabled">Automatic SMS Fallback if WhatsApp Fails</label>
+                </div>
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" id="prefInAppEnabled">
+                  <label class="form-check-label small" for="prefInAppEnabled">In-App Notification Bell</label>
+                </div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="p-3 border rounded-3 h-100 bg-light">
+                <div class="fw-semibold small text-dark mb-2">Alert Categories</div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefApptAlerts">
+                  <label class="form-check-label small" for="prefApptAlerts">Doctor Appointments &amp; 24h/1h Reminders</label>
+                </div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefMedReminders">
+                  <label class="form-check-label small" for="prefMedReminders">Morning / Afternoon / Night &amp; Missed Doses</label>
+                </div>
+                <div class="form-check form-switch mb-2">
+                  <input class="form-check-input" type="checkbox" id="prefOrderUpdates">
+                  <label class="form-check-label small" for="prefOrderUpdates">Pharmacy Order &amp; Payment Updates</label>
+                </div>
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" id="prefReportAlerts">
+                  <label class="form-check-label small" for="prefReportAlerts">Lab Tests &amp; Medical Report Alerts</label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span class="small text-muted" id="notifPrefsStatusMsg"></span>
+            <button type="submit" class="btn btn-primary-teal px-4" id="btnSaveNotifPrefs">
+              <i class="bi bi-check2-circle me-1"></i> Save Notification Settings
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Notification Delivery History -->
+      <div class="medinear-card p-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h3 class="h6 fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Recent WhatsApp, SMS &amp; In-App Delivery Log</h3>
+            <small class="text-muted">Live status audit of notifications dispatched to your account.</small>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRefreshNotifHistory">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+          </button>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0" style="font-size: 0.84rem;">
+            <thead class="table-light">
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Event</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Message Preview</th>
+              </tr>
+            </thead>
+            <tbody id="notifHistoryTbody">
+              <tr><td colspan="5" class="text-muted text-center py-3">Loading delivery history...</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
   </div>
+</div>
 </div>
 
 <!-- Cancel Appointment Confirmation Modal -->
@@ -493,6 +654,130 @@
         console.error('Error syncing custom appointments:', err);
       }
     }
+
+    // Load & Save WhatsApp/SMS Notification Preferences + History
+    function getDashCsrfHeaders(json = true) {
+      const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+      const headers = {};
+      if (token) headers['X-CSRFToken'] = token;
+      if (json) headers['Content-Type'] = 'application/json';
+      return headers;
+    }
+
+    async function loadNotificationPrefsAndHistory() {
+      const badge = document.getElementById('notifConsentBadge');
+      try {
+        const res = await fetch('/api/notifications/preferences');
+        const data = await res.json();
+        if (data.success && data.preferences) {
+          const p = data.preferences;
+          const setCheck = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+          const phoneEl = document.getElementById('notifPhoneInput');
+          if (phoneEl) phoneEl.value = p.verified_phone || '';
+
+          setCheck('prefConsentGiven', p.consent_given);
+          setCheck('prefWhatsappEnabled', p.whatsapp_enabled);
+          setCheck('prefSmsEnabled', p.sms_enabled);
+          setCheck('prefSmsFallbackEnabled', p.sms_fallback_enabled);
+          setCheck('prefInAppEnabled', p.in_app_enabled);
+          setCheck('prefApptAlerts', p.appointment_reminders);
+          setCheck('prefMedReminders', p.medicine_reminders);
+          setCheck('prefOrderUpdates', p.order_updates);
+          setCheck('prefReportAlerts', p.report_updates);
+
+          if (badge) {
+            badge.textContent = p.consent_given ? 'Opted In (Active)' : 'Opted Out (In-App Only)';
+            badge.className = p.consent_given
+              ? 'badge bg-success-subtle text-success border border-success-subtle px-3 py-2'
+              : 'badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2';
+          }
+        }
+      } catch (err) {
+        console.error('Failed loading notification preferences:', err);
+      }
+      await loadNotificationHistory();
+    }
+
+    async function loadNotificationHistory() {
+      const tbody = document.getElementById('notifHistoryTbody');
+      if (!tbody) return;
+      try {
+        const res = await fetch('/api/notifications/history?limit=25');
+        const data = await res.json();
+        const logs = data.logs || [];
+        if (logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="text-muted text-center py-3">No notifications dispatched yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = logs.map(l => {
+          const chBadge = l.channel === 'whatsapp' ? 'bg-success-subtle text-success'
+            : (l.channel === 'sms' ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary');
+          const stBadge = ['SENT', 'DELIVERED', 'READ'].includes(l.delivery_status) ? 'bg-success'
+            : (l.delivery_status === 'FAILED' ? 'bg-danger' : 'bg-warning text-dark');
+          const ts = (l.created_at || '').replace('T', ' ').slice(0, 19);
+          const safePreview = (l.message_preview || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return `<tr>
+            <td class="text-nowrap text-muted">${ts}</td>
+            <td><code>${l.event_type}</code></td>
+            <td><span class="badge ${chBadge}">${(l.channel || '').toUpperCase()}</span></td>
+            <td><span class="badge ${stBadge}">${l.delivery_status}</span></td>
+            <td style="max-width: 340px;">${safePreview}</td>
+          </tr>`;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-danger text-center py-3">Error loading history.</td></tr>';
+      }
+    }
+
+    const prefsForm = document.getElementById('notificationPrefsForm');
+    if (prefsForm) {
+      prefsForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const msgEl = document.getElementById('notifPrefsStatusMsg');
+        const btn = document.getElementById('btnSaveNotifPrefs');
+        if (btn) btn.disabled = true;
+        const payload = {
+          verified_phone: document.getElementById('notifPhoneInput')?.value || '',
+          consent_given: !!document.getElementById('prefConsentGiven')?.checked,
+          whatsapp_enabled: !!document.getElementById('prefWhatsappEnabled')?.checked,
+          sms_enabled: !!document.getElementById('prefSmsEnabled')?.checked,
+          sms_fallback_enabled: !!document.getElementById('prefSmsFallbackEnabled')?.checked,
+          in_app_enabled: !!document.getElementById('prefInAppEnabled')?.checked,
+          appointment_reminders: !!document.getElementById('prefApptAlerts')?.checked,
+          medicine_reminders: !!document.getElementById('prefMedReminders')?.checked,
+          order_updates: !!document.getElementById('prefOrderUpdates')?.checked,
+          report_updates: !!document.getElementById('prefReportAlerts')?.checked,
+        };
+        try {
+          const res = await fetch('/api/notifications/preferences', {
+            method: 'POST',
+            headers: getDashCsrfHeaders(true),
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (msgEl) {
+            msgEl.textContent = data.message || (data.success ? 'Saved!' : 'Error saving preferences.');
+            msgEl.className = data.success ? 'small text-success fw-semibold' : 'small text-danger';
+          }
+          await loadNotificationPrefsAndHistory();
+        } catch (err) {
+          if (msgEl) { msgEl.textContent = 'Network error saving settings.'; msgEl.className = 'small text-danger'; }
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+    }
+
+    document.getElementById('btnRefreshNotifHistory')?.addEventListener('click', loadNotificationHistory);
+    document.getElementById('notifications-tab')?.addEventListener('shown.bs.tab', loadNotificationPrefsAndHistory);
+
+    if (window.location.hash === '#notifications') {
+      const tabBtn = document.getElementById('notifications-tab');
+      if (tabBtn && window.bootstrap) {
+        new bootstrap.Tab(tabBtn).show();
+      }
+    }
+    loadNotificationPrefsAndHistory();
 
     function updateUpcomingBadgeCounts() {
       const tbody = document.getElementById('upcomingAppointmentsTbody');

@@ -11,9 +11,14 @@
         Real-time alerts for quick-commerce medicine orders, prescription verifications, and clinical appointments.
       </p>
     </div>
-    <span class="badge bg-light text-dark border px-3 py-2 fw-semibold">
-      {{ notifications|length }} Total Notification{% if notifications|length != 1 %}s{% endif %}
-    </span>
+    <div class="d-flex align-items-center gap-2">
+      <a href="{{ url_for('dashboard') }}#notifications" class="btn btn-outline-primary btn-sm">
+        <i class="bi bi-whatsapp me-1"></i> WhatsApp &amp; SMS Settings
+      </a>
+      <span class="badge bg-light text-dark border px-3 py-2 fw-semibold">
+        {{ notifications|length }} Total Notification{% if notifications|length != 1 %}s{% endif %}
+      </span>
+    </div>
   </div>
 
   {% if notifications %}

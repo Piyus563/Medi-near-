@@ -305,7 +305,9 @@ def process_companion_chat(
     4. Generates an AI response (via LLM API or fallback clinical synthesizer).
     5. Saves interaction history to database.
     """
-    lang = language if language in ["en", "hi", "bn"] else "en"
+    lang = language if language in ["en", "hi", "bn", "hinglish"] else "en"
+    if lang == "hinglish":
+        lang = "en"
     clean_msg = (message or "").strip()
 
     if not clean_msg:

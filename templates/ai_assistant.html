@@ -4,20 +4,72 @@
 
 {% block content %}
 <div class="container py-4">
-  <div class="row justify-content-center">
-    <div class="col-lg-10">
-      <!-- Intro Header -->
-      <div class="text-center mb-4">
-        <div class="badge-specialty mb-2">
-          <i class="bi bi-stars"></i> Intelligent Healthcare Navigator
+  <div class="row g-4">
+    <!-- Left Context & Quick Tools Panel -->
+    <div class="col-lg-3 order-2 order-lg-1">
+      <div class="saas-card p-3 mb-3">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge bg-primary-subtle text-primary"><i data-lucide="sparkles"></i></span>
+          <h2 class="h6 fw-bold mb-0">Quick Care Topics</h2>
         </div>
-        <h1 class="h3 fw-bold">MediNear AI Healthcare Assistant</h1>
-        <p class="text-muted max-w-700 mx-auto" style="font-size: 0.92rem;">
-          Describe your health concern, symptoms, or area to receive intelligent guidance on which medical specialist to consult and view nearby verified practitioners.
-        </p>
+        <p class="text-muted small mb-2">Tap to start guided specialty triage:</p>
+        <div class="d-flex flex-column gap-2">
+          <button type="button" class="btn btn-light btn-sm text-start border prompt-chip" data-prompt="Mujhe teen din se fever aur weakness feel ho rahi hai">
+            <i data-lucide="thermometer" class="text-warning me-1"></i> Fever &amp; Weakness (Hinglish)
+          </button>
+          <button type="button" class="btn btn-light btn-sm text-start border prompt-chip" data-prompt="Find a dermatologist for skin rash near Sevoke Road">
+            <i data-lucide="stethoscope" class="text-primary me-1"></i> Skin &amp; Allergy Specialist
+          </button>
+          <button type="button" class="btn btn-light btn-sm text-start border prompt-chip" data-prompt="Child pediatrician near Matigara Siliguri">
+            <i data-lucide="baby" class="text-info me-1"></i> Pediatric Care Near Me
+          </button>
+          <button type="button" class="btn btn-light btn-sm text-start border prompt-chip" data-prompt="Where is my medicine order status?">
+            <i data-lucide="package" class="text-success me-1"></i> Check Medicine Order
+          </button>
+        </div>
       </div>
 
-      <!-- Main AI Assistant Container -->
+      <!-- Quick Medical Report Upload Card -->
+      <div class="saas-card p-3 mb-3">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <h2 class="h6 fw-bold mb-0"><i data-lucide="file-text" class="text-info me-1"></i> Upload Lab Report</h2>
+          <a href="{{ url_for('health_hub_view', tab='reports') }}" class="small text-decoration-none">Full View</a>
+        </div>
+        <p class="text-muted" style="font-size: 0.78rem;">Upload a blood test PDF or scan to summarize biomarkers right in chat.</p>
+        <form id="aiQuickReportForm">
+          <input type="file" id="aiQuickReportInput" name="report_file" accept=".pdf,.png,.jpg,.jpeg" class="form-control form-control-sm mb-2">
+          <button type="submit" class="btn btn-outline-teal btn-sm w-100 fw-semibold" id="btnAiQuickReportUpload">
+            <i data-lucide="upload" class="me-1"></i> Analyze Report
+          </button>
+        </form>
+      </div>
+
+      <!-- Emergency Safety Box -->
+      <div class="saas-card p-3 border-danger-subtle" style="background: #FEF2F2;">
+        <div class="fw-bold text-danger small mb-1"><i data-lucide="phone-call" class="me-1"></i> Acute Emergency?</div>
+        <p class="text-secondary mb-2" style="font-size: 0.76rem;">For chest pain, severe breathlessness, or trauma, call emergency response immediately.</p>
+        <div class="d-flex gap-2">
+          <a href="tel:108" class="btn btn-danger btn-sm flex-fill fw-bold">108</a>
+          <a href="tel:112" class="btn btn-dark btn-sm flex-fill fw-bold">112</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main AI Assistant Container -->
+    <div class="col-lg-9 order-1 order-lg-2">
+      <!-- Intro Header -->
+      <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+        <div>
+          <div class="badge-specialty mb-1">
+            <i data-lucide="sparkles" class="me-1"></i> Voice &amp; Multilingual Healthcare Navigator
+          </div>
+          <h1 class="h3 fw-bold mb-0">MediNear AI Healthcare Assistant</h1>
+        </div>
+        <a href="{{ url_for('prescription_scanner_view') }}" class="btn btn-outline-teal btn-sm">
+          <i data-lucide="scan-line" class="me-1"></i> Prescription Scanner
+        </a>
+      </div>
+
       <div class="ai-assistant-wrapper">
         <!-- Assistant Top Header Bar -->
         <div class="ai-assistant-header">
@@ -31,17 +83,32 @@
             </div>
           </div>
 
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <!-- Emergency SOS Trigger -->
+            <button type="button" class="btn btn-sm btn-danger rounded-pill px-2 fw-bold trigger-sos-btn" title="Open Emergency SOS Confirmation">
+              <i class="bi bi-shield-fill-exclamation me-1"></i> SOS
+            </button>
+
             <!-- Locality Context Pill -->
             <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-2 d-none d-md-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#changeLocationModal" title="Change Siliguri Locality">
               <i class="bi bi-geo-alt"></i> <span class="current-location-text">Siliguri</span>
             </button>
 
-            <!-- Language Toggle UI (English / Hindi) -->
+            <!-- Language Toggle UI (English / Hindi / Hinglish / Bengali) -->
             <div class="lang-toggle-group" id="langToggleGroup" role="group" aria-label="Language selection">
               <button type="button" class="lang-btn active" data-lang="en">English</button>
               <button type="button" class="lang-btn" data-lang="hi">हिन्दी</button>
+              <button type="button" class="lang-btn" data-lang="hinglish">Hinglish</button>
+              <button type="button" class="lang-btn" data-lang="bn">বাংলা</button>
             </div>
+
+            <!-- Voice Mute & Stop Playback Controls -->
+            <button type="button" class="btn btn-sm btn-outline-light rounded-circle" id="btnMuteVoice" title="Voice Output Active (Click to Mute)" style="width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;">
+              <i class="bi bi-volume-up-fill text-success"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-danger rounded-pill px-2 d-none" id="btnStopVoice" title="Stop Voice Playback">
+              <i class="bi bi-stop-circle-fill"></i> Stop Audio
+            </button>
 
             <!-- Clear Conversation Button -->
             <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" id="btnClearChat" title="Reset conversation">
@@ -114,9 +181,39 @@
           </button>
         </div>
 
+        <!-- Listening Soundwave & Recognition Status Indicator -->
+        <div id="voiceWaveContainer" class="px-4 py-2 bg-light border-top d-none">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <div id="aiVoiceWaveBars" class="voice-wave-container">
+                <span class="voice-wave-bar"></span>
+                <span class="voice-wave-bar"></span>
+                <span class="voice-wave-bar"></span>
+                <span class="voice-wave-bar"></span>
+                <span class="voice-wave-bar"></span>
+              </div>
+              <span id="aiVoiceStatusText" class="text-danger fw-bold small">Listening to your voice... Speak clearly</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <button type="button" class="btn btn-sm btn-danger py-0 px-2" id="btnStopRecording">
+                <i class="bi bi-stop-fill"></i> Stop Recording
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 d-none" id="btnRetryVoice">
+                <i class="bi bi-arrow-clockwise"></i> Retry
+              </button>
+            </div>
+          </div>
+          <div id="aiVoiceEditHint" class="text-muted mt-1 d-none" style="font-size: 0.76rem;">
+            <i class="bi bi-pencil-square text-primary me-1"></i> Speech converted to text below. Edit before sending. Voice audio is not saved.
+          </div>
+        </div>
+
         <!-- Chat Input Bar -->
         <form id="aiChatInputForm" class="chat-input-bar">
-          <input type="text" class="form-control" id="aiUserInput" placeholder="Type your symptoms or question (e.g. 'persistent dry cough', 'skin rash')..." autocomplete="off" required>
+          <input type="text" class="form-control" id="aiUserInput" placeholder="Speak or type your symptoms (e.g. 'fever for three days and weakness')..." autocomplete="off" required>
+          <button type="button" class="voice-mic-btn" id="btnVoiceInput" title="Speak symptoms (Voice AI)" aria-label="Speak symptoms">
+            <i class="bi bi-mic-fill fs-5"></i>
+          </button>
           <button type="submit" class="btn-send-message" id="btnSendAiMessage" title="Send message" aria-label="Send message">
             <i class="bi bi-send-fill"></i>
           </button>

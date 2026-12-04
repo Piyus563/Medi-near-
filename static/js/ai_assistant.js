@@ -1,6 +1,10 @@
 /**
- * MediNear AI — Smart Healthcare & Doctor Finder
- * AI Assistant Chat Script with Siliguri Location Awareness (ai_assistant.js)
+ * MediNear AI 2.0 — Voice AI Health Assistant & Specialty Triage (ai_assistant.js)
+ * Features:
+ * - Web Speech API Speech-to-Text (English, Hindi, Bengali)
+ * - Animated Voice Listening Soundwave
+ * - Web SpeechSynthesis Text-to-Speech (with Replay & Mute controls)
+ * - Clinical non-diagnostic triage and Siliguri specialist matching
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -15,8 +19,222 @@ function initAiAssistant() {
   const clearBtn = document.getElementById('btnClearChat');
   const langToggleGroup = document.getElementById('langToggleGroup');
   const promptsTray = document.getElementById('suggestedPromptsTray');
+  const btnVoiceInput = document.getElementById('btnVoiceInput');
+  const voiceWaveContainer = document.getElementById('voiceWaveContainer');
+  const aiVoiceWaveBars = document.getElementById('aiVoiceWaveBars');
+  const aiVoiceStatusText = document.getElementById('aiVoiceStatusText');
+  const aiVoiceEditHint = document.getElementById('aiVoiceEditHint');
+  const btnStopRecording = document.getElementById('btnStopRecording');
+  const btnRetryVoice = document.getElementById('btnRetryVoice');
+  const btnMuteVoice = document.getElementById('btnMuteVoice');
+  const btnStopVoice = document.getElementById('btnStopVoice');
 
-  let currentLang = 'en'; // 'en', 'hi', or 'bn'
+  let currentLang = 'en'; // 'en', 'hi', 'hinglish', or 'bn'
+  let isRecording = false;
+  let isVoiceMuted = false;
+  let recognition = null;
+
+  function getRecognitionLocale(lang) {
+    if (lang === 'hi') return 'hi-IN';
+    if (lang === 'bn') return 'bn-IN';
+    return 'en-IN';
+  }
+
+  // Setup Web Speech Recognition
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRecognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+
+    recognition.onstart = () => {
+      isRecording = true;
+      if (btnVoiceInput) {
+        btnVoiceInput.classList.add('recording');
+        btnVoiceInput.setAttribute('title', 'Listening... Click to stop');
+      }
+      if (voiceWaveContainer) voiceWaveContainer.classList.remove('d-none');
+      if (aiVoiceWaveBars) aiVoiceWaveBars.classList.remove('d-none');
+      if (btnStopRecording) btnStopRecording.classList.remove('d-none');
+      if (btnRetryVoice) btnRetryVoice.classList.add('d-none');
+      if (aiVoiceEditHint) aiVoiceEditHint.classList.add('d-none');
+      if (aiVoiceStatusText) {
+        aiVoiceStatusText.className = 'text-danger fw-bold small';
+        aiVoiceStatusText.textContent = `Listening (${getRecognitionLocale(currentLang)})... Speak your symptoms clearly`;
+      }
+    };
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      let isFinal = false;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+        if (event.results[i].isFinal) isFinal = true;
+      }
+      if (input && transcript.trim()) {
+        input.value = transcript.trim();
+        if (isFinal) {
+          if (aiVoiceStatusText) {
+            aiVoiceStatusText.className = 'text-success fw-bold small';
+            aiVoiceStatusText.textContent = 'Speech recognized! Review or edit below before sending.';
+          }
+          if (aiVoiceEditHint) aiVoiceEditHint.classList.remove('d-none');
+          input.focus();
+        } else if (aiVoiceStatusText) {
+          aiVoiceStatusText.textContent = `Recognizing: "${transcript.trim()}"`;
+        }
+      }
+    };
+
+    recognition.onerror = (event) => {
+      console.warn('Speech recognition error:', event.error);
+      stopRecording(false);
+      if (voiceWaveContainer) voiceWaveContainer.classList.remove('d-none');
+      if (aiVoiceWaveBars) aiVoiceWaveBars.classList.add('d-none');
+      if (btnStopRecording) btnStopRecording.classList.add('d-none');
+      if (btnRetryVoice) btnRetryVoice.classList.remove('d-none');
+      if (aiVoiceStatusText) {
+        aiVoiceStatusText.className = 'text-danger fw-bold small';
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          aiVoiceStatusText.textContent = 'Microphone permission denied. Enable mic permission or type your symptoms.';
+        } else if (event.error === 'no-speech') {
+          aiVoiceStatusText.textContent = 'No speech detected. Click Retry and speak near your mic.';
+        } else {
+          aiVoiceStatusText.textContent = 'Speech recognition failed. Click Retry or continue typing.';
+        }
+      }
+    };
+
+    recognition.onend = () => {
+      stopRecording(true);
+    };
+  } else {
+    if (btnVoiceInput) {
+      btnVoiceInput.setAttribute('title', 'Voice input unavailable in this browser — text chat active.');
+      btnVoiceInput.addEventListener('click', () => {
+        if (voiceWaveContainer) voiceWaveContainer.classList.remove('d-none');
+        if (aiVoiceWaveBars) aiVoiceWaveBars.classList.add('d-none');
+        if (btnStopRecording) btnStopRecording.classList.add('d-none');
+        if (aiVoiceStatusText) {
+          aiVoiceStatusText.className = 'text-warning-emphasis fw-bold small';
+          aiVoiceStatusText.textContent = 'Speech recognition is unavailable in this browser. Text chat fallback is active.';
+        }
+        if (input) input.focus();
+      });
+    }
+  }
+
+  function startRecording() {
+    if (!recognition) return;
+    stopVoicePlayback();
+    recognition.lang = getRecognitionLocale(currentLang);
+    try {
+      recognition.start();
+    } catch (e) {
+      console.warn('Recognition start error:', e);
+    }
+  }
+
+  function stopRecording(keepPreviewVisible = true) {
+    isRecording = false;
+    if (btnVoiceInput) {
+      btnVoiceInput.classList.remove('recording');
+      btnVoiceInput.setAttribute('title', 'Speak your symptoms (Voice AI)');
+    }
+    if (aiVoiceWaveBars) aiVoiceWaveBars.classList.add('d-none');
+    if (btnStopRecording) btnStopRecording.classList.add('d-none');
+    if (!keepPreviewVisible && voiceWaveContainer) {
+      voiceWaveContainer.classList.add('d-none');
+    }
+    if (recognition) {
+      try { recognition.stop(); } catch (e) {}
+    }
+  }
+
+  if (recognition && btnVoiceInput) {
+    btnVoiceInput.addEventListener('click', () => {
+      if (isRecording) {
+        stopRecording(true);
+      } else {
+        startRecording();
+      }
+    });
+  }
+
+  if (btnStopRecording) {
+    btnStopRecording.addEventListener('click', () => {
+      stopRecording(true);
+      if (aiVoiceStatusText) {
+        aiVoiceStatusText.className = 'text-primary fw-bold small';
+        aiVoiceStatusText.textContent = 'Recording stopped. Edit recognized text below if needed and click Send.';
+      }
+      if (aiVoiceEditHint) aiVoiceEditHint.classList.remove('d-none');
+    });
+  }
+
+  if (btnRetryVoice) {
+    btnRetryVoice.addEventListener('click', () => {
+      startRecording();
+    });
+  }
+
+  function stopVoicePlayback() {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    if (btnStopVoice) btnStopVoice.classList.add('d-none');
+  }
+
+  if (btnStopVoice) {
+    btnStopVoice.addEventListener('click', stopVoicePlayback);
+  }
+
+  // Voice Mute Toggle
+  if (btnMuteVoice) {
+    btnMuteVoice.addEventListener('click', () => {
+      isVoiceMuted = !isVoiceMuted;
+      if (isVoiceMuted) {
+        stopVoicePlayback();
+        btnMuteVoice.innerHTML = '<i class="bi bi-volume-mute-fill text-danger"></i>';
+        btnMuteVoice.setAttribute('title', 'Voice Muted (Click to Unmute)');
+      } else {
+        btnMuteVoice.innerHTML = '<i class="bi bi-volume-up-fill text-success"></i>';
+        btnMuteVoice.setAttribute('title', 'Voice Active (Click to Mute)');
+      }
+    });
+  }
+
+  // Text-To-Speech Synthesis function
+  function speakResponseText(text, lang = 'en') {
+    if (isVoiceMuted || !window.speechSynthesis) return;
+
+    stopVoicePlayback();
+    const cleanText = (text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanText) return;
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.rate = 0.95;
+    utterance.pitch = 1.0;
+    utterance.lang = getRecognitionLocale(lang);
+
+    const voices = window.speechSynthesis.getVoices();
+    const matchedVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(utterance.lang.slice(0, 2).toLowerCase()));
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+
+    utterance.onstart = () => {
+      if (btnStopVoice) btnStopVoice.classList.remove('d-none');
+    };
+    utterance.onend = () => {
+      if (btnStopVoice) btnStopVoice.classList.add('d-none');
+    };
+    utterance.onerror = () => {
+      if (btnStopVoice) btnStopVoice.classList.add('d-none');
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
 
   // Language toggle handling
   if (langToggleGroup) {
@@ -34,7 +252,7 @@ function initAiAssistant() {
     if (!promptsTray || !input) return;
 
     if (lang === 'hi') {
-      input.placeholder = "अपने लक्षण या स्वास्थ्य संबंधी सवाल यहाँ लिखें (उदा. 'बुखार और खांसी', 'त्वचा विशेषज्ञ')...";
+      input.placeholder = "अपने लक्षण बोलें या टाइप करें (उदा. 'मुझे तीन दिन से बुखार है')...";
       promptsTray.innerHTML = `
         <span class="text-muted fw-semibold me-1" style="font-size: 0.78rem;">सुझाव:</span>
         <button type="button" class="prompt-chip" data-prompt="सिलीगुड़ी में त्वचा विशेषज्ञ (Dermatologist) खोजें">
@@ -53,8 +271,22 @@ function initAiAssistant() {
           <i class="bi bi-thermometer-half"></i> सामान्य चिकित्सक
         </button>
       `;
+    } else if (lang === 'bn') {
+      input.placeholder = "আপনার উপসর্গ বলুন বা টাইপ করুন (উদা. 'জ্বর ও কাশি')...";
+      promptsTray.innerHTML = `
+        <span class="text-muted fw-semibold me-1" style="font-size: 0.78rem;">পরামর্শ:</span>
+        <button type="button" class="prompt-chip" data-prompt="শিলিগুড়িতে ত্বকের ডাক্তার (Dermatologist) খুঁজুন">
+          <i class="bi bi-hand-dots"></i> চর্মরোগ বিশেষজ্ঞ
+        </button>
+        <button type="button" class="prompt-chip" data-prompt="দাঁতের ব্যথার জন্য ডেন্টিস্ট">
+          <i class="bi bi-bandaid"></i> ডেন্টিস্ট
+        </button>
+        <button type="button" class="prompt-chip" data-prompt="শিলিগুড়িতে ২৪/৭ জরুরি হাসপাতাল">
+          <i class="bi bi-hospital"></i> ২৪/৭ হাসপাতাল
+        </button>
+      `;
     } else {
-      input.placeholder = "Type your symptoms or question (e.g. 'find a dermatologist near me', 'skin allergy')...";
+      input.placeholder = "Speak or type symptoms (e.g. 'fever for three days and weakness')...";
       promptsTray.innerHTML = `
         <span class="text-muted fw-semibold me-1" style="font-size: 0.78rem;">Suggested:</span>
         <button type="button" class="prompt-chip" data-prompt="Find a dermatologist near me">
@@ -93,29 +325,19 @@ function initAiAssistant() {
 
   attachPromptChipListeners();
 
-  // Handle URL prefilled prompt (e.g. from index page click)
-  const urlParams = new URLSearchParams(window.location.search);
-  const initialPrompt = urlParams.get('prompt');
-  if (initialPrompt && input) {
-    input.value = initialPrompt;
-    setTimeout(() => {
-      form.dispatchEvent(new Event('submit'));
-    }, 300);
-  }
-
   // Clear Chat
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
+      window.speechSynthesis && window.speechSynthesis.cancel();
       chatFlow.innerHTML = `
         <div class="chat-bubble-wrap chat-bubble-ai">
           <div class="chat-avatar-icon ai"><i class="bi bi-stars"></i></div>
           <div class="chat-bubble-content">
             <p class="mb-2 fw-semibold text-dark">Conversation cleared.</p>
-            <p class="mb-0 text-secondary">How can I assist your Siliguri healthcare navigation today? Describe your symptoms or condition.</p>
+            <p class="mb-0 text-secondary">How can I assist your Siliguri healthcare navigation today? You can speak or type your symptoms.</p>
           </div>
         </div>
       `;
-      showToast('Chat history reset.', 'info', 2000);
     });
   }
 
@@ -126,19 +348,15 @@ function initAiAssistant() {
       const userText = (input.value || '').trim();
       if (!userText) return;
 
-      // Append user bubble
       appendUserBubble(userText);
       input.value = '';
 
-      // Show typing indicator
       if (typingIndicator) typingIndicator.classList.remove('d-none');
       scrollChatToBottom();
 
-      // Retrieve location context from window.MediNearLocation
       const loc = window.MediNearLocation ? window.MediNearLocation.get() : { locality: 'Siliguri', lat: null, lng: null };
 
       try {
-        // Send request to Flask backend
         const response = await fetch('/api/ai-chat', {
           method: 'POST',
           headers: {
@@ -160,11 +378,11 @@ function initAiAssistant() {
 
         const data = await response.json();
 
-        // Brief delay for natural conversational feel
         setTimeout(() => {
           if (typingIndicator) typingIndicator.classList.add('d-none');
           appendAssistantBubble(data);
           scrollChatToBottom();
+          speakResponseText(data.reply_text, currentLang);
         }, 350);
 
       } catch (err) {
@@ -174,6 +392,7 @@ function initAiAssistant() {
           const fallbackData = getOfflineTriageResponse(userText, currentLang);
           appendAssistantBubble(fallbackData);
           scrollChatToBottom();
+          speakResponseText(fallbackData.reply_text, currentLang);
         }, 350);
       }
     });
@@ -271,10 +490,32 @@ function initAiAssistant() {
     bubble.innerHTML = `
       <div class="chat-avatar-icon ai"><i class="bi bi-stars"></i></div>
       <div class="chat-bubble-content">
-        <p class="mb-1 text-dark">${data.reply_text}</p>
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <p class="mb-1 text-dark flex-grow-1">${data.reply_text}</p>
+          <div class="d-flex gap-1">
+            <button type="button" class="btn-speak-bubble" title="Replay voice audio">
+              <i class="bi bi-volume-up"></i>
+            </button>
+            <button type="button" class="btn-speak-bubble text-danger btn-stop-bubble" title="Stop voice playback">
+              <i class="bi bi-stop-circle"></i>
+            </button>
+          </div>
+        </div>
         ${extraHtml}
       </div>
     `;
+
+    // Attach replay & stop voice handlers
+    const speakBtn = bubble.querySelector('.btn-speak-bubble');
+    if (speakBtn) {
+      speakBtn.addEventListener('click', () => {
+        speakResponseText(data.reply_text, currentLang);
+      });
+    }
+    const stopBubbleBtn = bubble.querySelector('.btn-stop-bubble');
+    if (stopBubbleBtn) {
+      stopBubbleBtn.addEventListener('click', stopVoicePlayback);
+    }
 
     chatFlow.appendChild(bubble);
   }
@@ -289,13 +530,9 @@ function initAiAssistant() {
     return div.innerHTML;
   }
 
-  /**
-   * Safe offline triage fallback matching clinical rules
-   */
   function getOfflineTriageResponse(text, lang) {
     const lower = text.toLowerCase();
 
-    // Check emergency red flags
     if (lower.includes('chest pain') || lower.includes('heart attack') || lower.includes('shortness of breath') || lower.includes('छाती') || lower.includes('सांस')) {
       return {
         reply_text: lang === 'hi'
@@ -309,7 +546,6 @@ function initAiAssistant() {
       };
     }
 
-    // Skin / Dermatologist
     if (lower.includes('skin') || lower.includes('acne') || lower.includes('rash') || lower.includes('hair') || lower.includes('dermatolog') || lower.includes('त्वचा')) {
       return {
         reply_text: lang === 'hi'
@@ -322,7 +558,6 @@ function initAiAssistant() {
       };
     }
 
-    // Dental / Dentist
     if (lower.includes('tooth') || lower.includes('teeth') || lower.includes('gum') || lower.includes('dental') || lower.includes('दांत')) {
       return {
         reply_text: lang === 'hi'
@@ -335,7 +570,6 @@ function initAiAssistant() {
       };
     }
 
-    // Default: General Physician
     return {
       reply_text: lang === 'hi'
         ? "सामान्य लक्षणों (जैसे हल्का बुखार, कमजोरी, पेट दर्द) के लिए प्राथमिक परीक्षण हेतु जनरल फिजिशियन से शुरुआत करना सर्वोत्तम रहता है।"
@@ -345,5 +579,78 @@ function initAiAssistant() {
       is_emergency: false,
       disclaimer: "Informational assistance only. Does not diagnose or prescribe."
     };
+  }
+
+  // Quick Medical Report Upload directly from AI Assistant sidebar
+  const quickReportForm = document.getElementById('aiQuickReportForm');
+  const quickReportInput = document.getElementById('aiQuickReportInput');
+  const quickReportBtn = document.getElementById('btnAiQuickReportUpload');
+  if (quickReportForm && quickReportInput && chatFlow) {
+    quickReportForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!quickReportInput.files || !quickReportInput.files.length) {
+        if (typeof showToast === 'function') showToast('Please choose a PDF or image lab report first.', 'warning');
+        return;
+      }
+      const file = quickReportInput.files[0];
+      const origHtml = quickReportBtn ? quickReportBtn.innerHTML : '';
+      if (quickReportBtn) {
+        quickReportBtn.disabled = true;
+        quickReportBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Analyzing...';
+      }
+
+      appendUserBubble(`Uploaded medical report: ${file.name}`);
+      scrollChatToBottom();
+
+      const fd = new FormData();
+      fd.append('report_file', file);
+      fd.append('report_title', file.name.replace(/\.[^.]+$/, ''));
+      fd.append('report_type', 'Blood Test');
+
+      try {
+        const csrfTok = window.getCsrfToken ? window.getCsrfToken() : (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
+        const res = await fetch('/api/reports/upload', {
+          method: 'POST',
+          headers: csrfTok ? { 'X-CSRFToken': csrfTok } : {},
+          body: fd
+        });
+        if (res.status === 401 || res.redirected) {
+          appendAiBubble({
+            reply_text: 'Please sign in to upload and securely save medical reports to your Health Hub.',
+            recommended_specialty: 'General Physician',
+            disclaimer: 'Authentication protects private medical records.'
+          });
+          return;
+        }
+        const data = await res.json();
+        if (data.success && data.report) {
+          const rep = data.report;
+          const markerSummary = (rep.results || []).slice(0, 6).map(r => `${r.test_name}: ${r.value_text} ${r.unit || ''} (${r.status})`).join(' | ');
+          appendAiBubble({
+            reply_text: `<strong>Report Analyzed (${rep.total_tests_count} markers):</strong> ${escapeHtml(rep.ai_summary || '')}${markerSummary ? `<br><small class="text-muted">${escapeHtml(markerSummary)}</small>` : ''}`,
+            recommended_specialty: 'General Physician',
+            specialty_reason: 'Consult a doctor to review any flagged lab parameters',
+            disclaimer: 'Automated OCR/PDF biomarker extraction. Verify values with your laboratory printout and physician.'
+          });
+          quickReportForm.reset();
+        } else {
+          appendAiBubble({
+            reply_text: escapeHtml(data.message || 'Could not analyze that report file.'),
+            disclaimer: 'Try uploading a clear PDF, PNG, or JPG report under 10MB.'
+          });
+        }
+      } catch (err) {
+        appendAiBubble({
+          reply_text: 'Network error analyzing report. Please try again from My Health Hub.',
+          disclaimer: 'Informational guidance only.'
+        });
+      } finally {
+        if (quickReportBtn) {
+          quickReportBtn.disabled = false;
+          quickReportBtn.innerHTML = origHtml;
+        }
+        scrollChatToBottom();
+      }
+    });
   }
 }

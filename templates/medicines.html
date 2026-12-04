@@ -140,17 +140,24 @@
 
 {% block content %}
 <div class="container py-4">
-  <!-- Top Location & Super App Breadcrumb Strip -->
-  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-    <div>
-      <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-        <i class="bi bi-lightning-charge-fill"></i> Hyperlocal Quick-Commerce
-      </span>
-      <h1 class="h3 fw-bold mt-2 mb-1">Medicines & Healthcare Super-Store</h1>
-      <p class="text-muted small mb-0">Delivering genuine medicines across Siliguri in 35-45 minutes from verified licensed pharmacies.</p>
-    </div>
-    <div class="d-flex align-items-center gap-2">
-      <span class="badge-sample-data"><i class="bi bi-info-circle"></i> Seeded Siliguri Catalog</span>
+  <!-- Top Super-Store Header -->
+  <div class="saas-card p-4 mb-4" style="background: linear-gradient(135deg, #FFFFFF 0%, #F0FAF9 60%, #EFF6FF 100%);">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+          <i data-lucide="zap" class="me-1"></i> Hyperlocal Quick-Commerce
+        </span>
+        <h1 class="h3 fw-bold mt-2 mb-1">Medicines &amp; Healthcare Super-Store</h1>
+        <p class="text-muted small mb-0">Genuine Rx &amp; OTC medicines across Siliguri in 35–45 minutes from licensed partner pharmacies.</p>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <a href="{{ url_for('prescriptions_view') }}" class="btn btn-outline-teal btn-sm">
+          <i data-lucide="file-text" class="me-1"></i> Upload Rx
+        </a>
+        <a href="{{ url_for('cart_view') }}" class="btn btn-primary-teal btn-sm">
+          <i data-lucide="shopping-cart" class="me-1"></i> View Cart
+        </a>
+      </div>
     </div>
   </div>
 
@@ -304,11 +311,12 @@
             this.disabled = false;
           }, 1500);
 
-          // Update navbar badge if present
-          const badge = document.getElementById('navCartBadge');
-          if (badge) {
-            badge.innerText = data.cart_count;
-          } else {
+          // Update navbar badges (desktop + mobile)
+          ['navCartBadge', 'navCartBadgeMobile'].forEach(bid => {
+            const b = document.getElementById(bid);
+            if (b) b.innerText = data.cart_count;
+          });
+          if (!document.getElementById('navCartBadge')) {
             const navBtn = document.getElementById('navCartBtn');
             if (navBtn) {
               const newBadge = document.createElement('span');

@@ -1,0 +1,199 @@
+{% extends 'base.html' %}
+
+{% block title %}AI Prescription Scanner — MediNear AI 2.0{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+  <!-- Top Breadcrumb & Header -->
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-1 small">
+          <li class="breadcrumb-item"><a href="{{ url_for('index') }}" class="text-decoration-none">Home</a></li>
+          <li class="breadcrumb-item"><a href="{{ url_for('health_hub_view') }}" class="text-decoration-none">Health Hub</a></li>
+          <li class="breadcrumb-item active" aria-current="page">Prescription Scanner</li>
+        </ol>
+      </nav>
+      <h1 class="h3 fw-bold text-dark mb-0">
+        <i class="bi bi-file-earmark-medical-fill text-primary me-2"></i> AI Prescription Scanner
+      </h1>
+      <p class="text-muted small mb-0">Upload doctor prescriptions for automated OCR medicine extraction, dosage scheduling, and 1-click reminder sync.</p>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('health_hub_view', tab='reminders') }}" class="btn btn-outline-teal btn-sm">
+        <i class="bi bi-alarm me-1"></i> Medicine Tracker
+      </a>
+      <a href="{{ url_for('health_timeline_view') }}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-clock-history me-1"></i> Health Timeline
+      </a>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <!-- Left Column: Upload Dropzone & File Preview -->
+    <div class="col-lg-5">
+      <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
+        <h5 class="fw-bold text-dark mb-3">
+          <i class="bi bi-cloud-arrow-up text-primary me-2"></i> Upload Prescription
+        </h5>
+        <p class="text-muted small mb-3">
+          Supports PNG, JPG, JPEG, and PDF files up to 10MB. Our clinical OCR extracts medicine names, dosages, and schedules.
+        </p>
+
+        <!-- Dropzone -->
+        <div class="dropzone-scanner mb-3" id="scannerDropzone">
+          <i class="bi bi-file-earmark-arrow-up display-5 text-primary mb-2"></i>
+          <h6 class="fw-bold mb-1">Drag &amp; Drop prescription here</h6>
+          <p class="text-muted small mb-2">or click to browse from device</p>
+          <span class="badge bg-light text-dark border">Images (JPG/PNG) &bull; PDF Docs</span>
+          <input type="file" id="prescriptionFileInput" class="d-none" accept="image/*,.pdf">
+        </div>
+
+        <!-- File Preview Box (Hidden by default) -->
+        <div id="scannerPreviewBox" class="border rounded-3 p-3 bg-light d-none mb-3">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <div class="d-flex align-items-center gap-2 text-truncate">
+              <i class="bi bi-file-earmark-check text-success fs-5"></i>
+              <span class="fw-semibold text-dark small text-truncate" id="previewDocName">prescription.jpg</span>
+            </div>
+            <span class="badge bg-success-subtle text-success">Ready</span>
+          </div>
+          <div class="text-center overflow-hidden rounded-2 bg-dark bg-opacity-10" style="max-height: 220px;">
+            <img id="scannerPreviewImg" src="" alt="Prescription Preview" class="img-fluid d-none" style="object-fit: contain; max-height: 220px;">
+          </div>
+        </div>
+
+        <!-- Scan Button & Progress Bar -->
+        <button type="button" class="btn btn-primary-teal w-100 py-2 fw-semibold" id="btnStartScan" disabled>
+          <i class="bi bi-cpu me-1"></i> Scan &amp; Extract Medicines
+        </button>
+
+        <div id="scanProgressBar" class="progress mt-3 d-none" style="height: 10px;">
+          <div class="progress-bar progress-bar-striped progress-bar-animated bg-teal" role="progressbar" style="width: 100%"></div>
+        </div>
+
+        <!-- Hackathon & Clinical Disclaimer -->
+        <div class="mt-4 p-3 bg-light border rounded-3 text-muted" style="font-size: 0.78rem;">
+          <div class="d-flex align-items-center gap-2 fw-bold text-dark mb-1">
+            <i class="bi bi-shield-check text-success"></i> Clinical Verification Policy
+          </div>
+          MediNear AI uses optical character recognition heuristics. Always cross-verify dosage timings with the physical prescription or your pharmacist before consuming medication.
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Extracted Medicine Cards & Actions -->
+    <div class="col-lg-7">
+      <div id="extractedResultsCard" class="card border-0 shadow-sm rounded-4 p-4 d-none">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom">
+          <div>
+            <h5 class="fw-bold text-dark mb-0">
+              <i class="bi bi-capsule-pill text-success me-2"></i> Extracted Prescription Details
+            </h5>
+            <small class="text-muted">Review, edit, and confirm extracted medicines</small>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddNewMedItem">
+            <i class="bi bi-plus-lg me-1"></i> Add Medicine
+          </button>
+        </div>
+
+        <!-- Uncertainty Warning Banner -->
+        <div class="alert alert-warning py-2 px-3 small d-flex align-items-center gap-2 mb-3" id="ocrUncertaintyBanner">
+          <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+          <div>
+            <strong>Verification Required:</strong> <span id="ocrUncertaintyText">Please verify the prescription with your doctor or pharmacist before creating a reminder.</span>
+          </div>
+        </div>
+
+        <!-- Collapsible Raw OCR Text Preview -->
+        <div class="mb-3">
+          <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#rawOcrCollapse">
+            <i class="bi bi-file-text me-1"></i> View Extracted OCR Text
+          </button>
+          <div class="collapse mt-2" id="rawOcrCollapse">
+            <pre id="rawOcrTextPreview" class="p-3 bg-light border rounded-3 small mb-0" style="max-height: 160px; overflow-y: auto; white-space: pre-wrap;">No raw text extracted.</pre>
+          </div>
+        </div>
+
+        <!-- Container for Extracted Medicines List -->
+        <div id="extractedMedicinesList" class="mb-3"></div>
+
+        <!-- Confirmation Checkbox -->
+        <div class="p-3 bg-light border rounded-3 mb-3">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="confirmPrescriptionCheck">
+            <label class="form-check-label fw-semibold text-dark small" for="confirmPrescriptionCheck">
+              I confirm that I have reviewed and verified the extracted medicines, daily slots, and dosage against my physical doctor prescription.
+            </label>
+          </div>
+        </div>
+
+        <!-- Bottom Action Buttons -->
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-secondary" id="btnPrintPrescriptionSummary">
+            <i class="bi bi-printer me-1"></i> Print Summary
+          </button>
+          <button type="button" class="btn btn-success fw-semibold px-4" id="btnSyncReminders" disabled>
+            <i class="bi bi-alarm-fill me-1"></i> Sync to Medicine Reminders
+          </button>
+        </div>
+      </div>
+
+      <!-- History of Recent Scanned Prescriptions -->
+      <div class="card border-0 shadow-sm rounded-4 p-4 mt-4">
+        <h5 class="fw-bold text-dark mb-3">
+          <i class="bi bi-clock-history text-secondary me-2"></i> Recent Scanned Prescriptions
+        </h5>
+        {% if prescriptions %}
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Prescription File</th>
+                  <th>Doctor / Clinic</th>
+                  <th>Medicines</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for p in prescriptions %}
+                  <tr>
+                    <td>
+                      <i class="bi bi-file-earmark-medical text-primary me-1"></i>
+                      <strong>{{ p.filename[:20] }}...</strong>
+                    </td>
+                    <td>{{ p.doctor_name or 'Dr. General Physician' }}</td>
+                    <td>
+                      <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                        {{ p.medicines|length }} item(s)
+                      </span>
+                    </td>
+                    <td class="text-muted">{{ p.created_at.strftime('%d %b %Y') if p.created_at else 'Recent' }}</td>
+                    <td>
+                      {% if p.status == 'SYNCED_TO_REMINDER' %}
+                        <span class="badge bg-success"><i class="bi bi-check-circle"></i> Synced</span>
+                      {% else %}
+                        <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split"></i> {{ p.status }}</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="text-center py-4 text-muted">
+            <i class="bi bi-inbox display-6 d-block mb-2 text-muted"></i>
+            No prescriptions scanned yet. Upload your first prescription above.
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/prescription_scanner.js') }}"></script>
+{% endblock %}
